@@ -23,6 +23,21 @@ class LidmoClientFactory
     }
 
     /**
+     * Default phone region (ISO 3166-1 alpha-2) used to normalise local-format numbers; 'BR' when unset.
+     */
+    public function defaultRegion(): string
+    {
+        try {
+            $keys = $this->integrationsHelper->getIntegration(WhatsAppIntegration::NAME)->getIntegrationConfiguration()->getApiKeys();
+        } catch (IntegrationNotFoundException) {
+            return 'BR';
+        }
+        $region = strtoupper(trim((string) ($keys['default_region'] ?? '')));
+
+        return '' === $region ? 'BR' : $region;
+    }
+
+    /**
      * @throws \RuntimeException when the integration is absent or not configured
      */
     public function create(): LidmoClient
