@@ -30,7 +30,7 @@ final class ConfigAuthType extends AbstractType
         $builder->add('lidmo_base_url', TextType::class, $text('Lidmo API base URL'));
         $builder->add('api_key', PasswordType::class, $text('API key') + ['always_empty' => false]);
         $builder->add('asset_from', TextType::class, $text('Asset "from" (WhatsApp number / sender id)'));
-        $builder->add('default_region', TextType::class, $text('Default phone region (ISO country code, e.g. BR)') + ['data' => 'BR']);
+        $builder->add('default_region', TextType::class, $text('Default phone region (ISO country code, e.g. BR)') + ['attr' => ['class' => 'form-control', 'placeholder' => 'BR']]);
         $builder->add('public_base_url', TextType::class, $text('Mautic public base URL'));
         $builder->add('webhook_endpoint_id', TextType::class, ['required' => false, 'attr' => ['class' => 'hide'], 'label' => false]);
         $builder->add('webhook_secret', TextType::class, ['required' => false, 'attr' => ['class' => 'hide'], 'label' => false]);

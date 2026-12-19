@@ -73,11 +73,12 @@ final class CampaignSendSubscriber implements EventSubscriberInterface
             return;
         }
         $region = $this->clientFactory->defaultRegion();
+        $from   = $this->clientFactory->assetFrom();
 
         $event->setChannel('whatsapp');
 
         foreach ($event->getPending() as $log) {
-            $result = $this->sender->send($client, $templateDef, $mapping, $region, $log);
+            $result = $this->sender->send($client, $templateDef, $mapping, $region, $log, $from);
 
             match ($result->status) {
                 SendResult::SENT      => $event->pass($log),

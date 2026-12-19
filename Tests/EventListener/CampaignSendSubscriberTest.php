@@ -32,11 +32,15 @@ final class CampaignSendSubscriberTest extends TestCase
 {
     private MockObject&LidmoClient $client;
 
+    private MockObject&LidmoClientFactory $factory;
+
     private MockObject&WhatsAppMessageStatRepository $stats;
 
     private MockObject&DoNotContact $dnc;
 
     private CampaignSendSubscriber $subscriber;
+
+    private string $assetFrom = '';
 
     /** @var array<int, WhatsAppMessageStat> */
     private array $saved = [];
@@ -49,9 +53,10 @@ final class CampaignSendSubscriberTest extends TestCase
             static fn (LidmoApiException $e): bool => $e->httpStatus >= 400 && $e->httpStatus < 500 && !in_array($e->httpStatus, [408, 429], true)
         );
 
-        $factory = $this->createMock(LidmoClientFactory::class);
+        $factory = $this->factory = $this->createMock(LidmoClientFactory::class);
         $factory->method('create')->willReturn($this->client);
         $factory->method('defaultRegion')->willReturn('BR');
+        $factory->method('assetFrom')->willReturnCallback(fn (): string => $this->assetFrom);
 
         $catalog = $this->createMock(TemplateCatalog::class);
         $catalog->method('approved')->willReturn([[
@@ -174,6 +179,24 @@ final class CampaignSendSubscriberTest extends TestCase
         self::assertNotNull($this->saved[0]->getDateSent());
     }
 
+    public function testPayloadCarriesConfiguredFromOnlyWhenNonEmpty(): void
+    {
+        $payloads = [];
+        $this->client->method('sendMessage')->willReturnCallback(function (array $p) use (&$payloads): string {
+            $payloads[] = $p;
+
+            return $p['client_reference'];
+        });
+
+        $this->assetFrom = '+5511999990000';
+        $this->subscriber->onCampaignTriggerBatchAction($this->pending([$this->log(1, $this->lead(10))]));
+        $this->assetFrom = '';
+        $this->subscriber->onCampaignTriggerBatchAction($this->pending([$this->log(2, $this->lead(11))]));
+
+        self::assertSame('+5511999990000', $payloads[0]['from']);
+        self::assertArrayNotHasKey('from', $payloads[1]);
+    }
+
     public function testTerminal4xxPassesWithErrorNoRetry(): void
     {
         $this->client->method('sendMessage')->willThrowException(new LidmoApiException(422, 'invalid', 'bad template'));
@@ -202,9 +225,18 @@ final class CampaignSendSubscriberTest extends TestCase
         self::assertSame(1, $log->getMetadata()['failed']);
     }
 
-    public function testTransientFailsForReschedule(): void
+    /**
+     * @return array<string, array{int}>
+     */
+    public static function transientStatuses(): array
     {
-        $this->client->method('sendMessage')->willThrowException(new LidmoApiException(503, null, 'unavailable'));
+        return ['500' => [500], '503' => [503], '408' => [408], '429' => [429], 'transport' => [0]];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('transientStatuses')]
+    public function testTransientFailsForReschedule(int $status = 503): void
+    {
+        $this->client->method('sendMessage')->willThrowException(new LidmoApiException($status, null, 'unavailable'));
 
         $log     = $this->log(1, $this->lead(10));
         $pending = $this->pending([$log]);
@@ -213,6 +245,7 @@ final class CampaignSendSubscriberTest extends TestCase
         self::assertCount(1, $pending->getFailures());
         self::assertCount(0, $pending->getSuccessful());
         self::assertInstanceOf(\DateInterval::class, $log->getRescheduleInterval());
+        self::assertSame(15, $log->getRescheduleInterval()->i);
         self::assertCount(0, $this->saved);
     }
 

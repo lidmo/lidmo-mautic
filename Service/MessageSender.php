@@ -43,7 +43,7 @@ class MessageSender
      * @param array<string, mixed>             $templateDef
      * @param array<int, array<string, mixed>> $mapping
      */
-    public function send(LidmoClient $client, array $templateDef, array $mapping, string $defaultRegion, LeadEventLog $log): SendResult
+    public function send(LidmoClient $client, array $templateDef, array $mapping, string $defaultRegion, LeadEventLog $log, string $from = ''): SendResult
     {
         $lead = $log->getLead();
 
@@ -74,6 +74,10 @@ class MessageSender
             ],
             'client_reference' => $reference,
         ];
+
+        if ('' !== $from) {
+            $payload['from'] = $from;
+        }
 
         try {
             $client->sendMessage($payload);

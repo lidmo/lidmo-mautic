@@ -27,14 +27,29 @@ class LidmoClientFactory
      */
     public function defaultRegion(): string
     {
-        try {
-            $keys = $this->integrationsHelper->getIntegration(WhatsAppIntegration::NAME)->getIntegrationConfiguration()->getApiKeys();
-        } catch (IntegrationNotFoundException) {
-            return 'BR';
-        }
-        $region = strtoupper(trim((string) ($keys['default_region'] ?? '')));
+        $region = strtoupper(trim((string) ($this->savedKeys()['default_region'] ?? '')));
 
         return '' === $region ? 'BR' : $region;
+    }
+
+    /**
+     * Configured sender asset ("from"); '' when unset (BSP then resolves the tenant's single asset).
+     */
+    public function assetFrom(): string
+    {
+        return trim((string) ($this->savedKeys()['asset_from'] ?? ''));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function savedKeys(): array
+    {
+        try {
+            return $this->integrationsHelper->getIntegration(WhatsAppIntegration::NAME)->getIntegrationConfiguration()->getApiKeys();
+        } catch (IntegrationNotFoundException) {
+            return [];
+        }
     }
 
     /**
