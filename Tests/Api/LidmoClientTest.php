@@ -1,0 +1,177 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MauticPlugin\LidmoWhatsAppBundle\Tests\Api;
+
+use MauticPlugin\LidmoWhatsAppBundle\Api\LidmoApiException;
+use MauticPlugin\LidmoWhatsAppBundle\Api\LidmoClient;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\MockResponse;
+
+final class LidmoClientTest extends TestCase
+{
+    /** @var array<int, array{method: string, url: string, headers: array<int, string>, body: string}> */
+    private array $requests = [];
+
+    private function client(MockResponse ...$responses): LidmoClient
+    {
+        $this->requests = [];
+        $queue          = $responses;
+        $http           = new MockHttpClient(function (string $method, string $url, array $options) use (&$queue) {
+            $this->requests[] = [
+                'method'  => $method,
+                'url'     => $url,
+                'headers' => $options['headers'] ?? [],
+                'body'    => (string) ($options['body'] ?? ''),
+            ];
+
+            return array_shift($queue);
+        });
+
+        return new LidmoClient($http, 'https://api.example.test', 'secret-key');
+    }
+
+    private function json(int $status, array $body): MockResponse
+    {
+        return new MockResponse(json_encode($body, JSON_THROW_ON_ERROR), [
+            'http_code'        => $status,
+            'response_headers' => ['content-type: application/json'],
+        ]);
+    }
+
+    public function testSendMessageReturnsClientReferenceOn202(): void
+    {
+        $client = $this->client($this->json(202, ['client_reference' => 'ref-1', 'status' => 'queued']));
+
+        $ref = $client->sendMessage(['to' => '5511999999999', 'client_reference' => 'ref-1']);
+
+        $this->assertSame('ref-1', $ref);
+        $this->assertSame('POST', $this->requests[0]['method']);
+        $this->assertSame('https://api.example.test/v1/messages', $this->requests[0]['url']);
+        $this->assertContains('Authorization: Bearer secret-key', $this->requests[0]['headers']);
+        $this->assertStringContainsString('"client_reference":"ref-1"', $this->requests[0]['body']);
+    }
+
+    public function testSendMessageFallsBackToPayloadReference(): void
+    {
+        $client = $this->client($this->json(202, ['status' => 'queued']));
+
+        $this->assertSame('mine', $client->sendMessage(['client_reference' => 'mine']));
+    }
+
+    public function testSendMessageParsesNestedErrorEnvelope(): void
+    {
+        $client = $this->client($this->json(422, ['error' => ['code' => 'x', 'message' => 'y'], 'request_id' => 'r']));
+
+        try {
+            $client->sendMessage(['client_reference' => 'a']);
+            $this->fail('Expected LidmoApiException');
+        } catch (LidmoApiException $e) {
+            $this->assertSame(422, $e->httpStatus);
+            $this->assertSame('x', $e->errorCode);
+            $this->assertSame('y', $e->errorMessage);
+        }
+    }
+
+    public function testUnexpectedErrorBodyLeavesCodeAndMessageNull(): void
+    {
+        $client = $this->client(new MockResponse('<html>bad gateway</html>', ['http_code' => 502]));
+
+        try {
+            $client->sendMessage(['client_reference' => 'a']);
+            $this->fail('Expected LidmoApiException');
+        } catch (LidmoApiException $e) {
+            $this->assertSame(502, $e->httpStatus);
+            $this->assertNull($e->errorCode);
+            $this->assertNull($e->errorMessage);
+        }
+    }
+
+    public function testNon202SuccessIsAnError(): void
+    {
+        $client = $this->client($this->json(200, ['client_reference' => 'a']));
+
+        $this->expectException(LidmoApiException::class);
+        $client->sendMessage(['client_reference' => 'a']);
+    }
+
+    public function testErrorTaxonomy(): void
+    {
+        $client = $this->client();
+        $make   = static fn (int $s): LidmoApiException => new LidmoApiException($s, null, null);
+
+        $this->assertTrue($client->isSuspended($make(402)));
+        $this->assertFalse($client->isSuspended($make(400)));
+        $this->assertTrue($client->isClientError($make(402)));
+
+        foreach ([400, 404, 422] as $s) {
+            $this->assertTrue($client->isClientError($make($s)), (string) $s);
+            $this->assertFalse($client->isSuspended($make($s)), (string) $s);
+        }
+        foreach ([500, 429, 408, 0] as $s) {
+            $this->assertFalse($client->isClientError($make($s)), (string) $s);
+            $this->assertFalse($client->isSuspended($make($s)), (string) $s);
+        }
+    }
+
+    public function testTransportErrorIsTransient(): void
+    {
+        $http   = new MockHttpClient(static fn () => new MockResponse('', ['error' => 'connection refused']));
+        $client = new LidmoClient($http, 'https://api.example.test', 'k');
+
+        try {
+            $client->sendMessage(['client_reference' => 'a']);
+            $this->fail('Expected LidmoApiException');
+        } catch (LidmoApiException $e) {
+            $this->assertSame(0, $e->httpStatus);
+            $this->assertFalse($client->isClientError($e));
+            $this->assertFalse($client->isSuspended($e));
+        }
+    }
+
+    public function testListTemplatesReturnsDataArray(): void
+    {
+        $client = $this->client($this->json(200, ['data' => [['name' => 't1'], ['name' => 't2']]]));
+
+        $this->assertSame([['name' => 't1'], ['name' => 't2']], $client->listTemplates('asset-9'));
+        $this->assertSame('GET', $this->requests[0]['method']);
+        $this->assertStringContainsString('/v1/templates', $this->requests[0]['url']);
+        $this->assertStringContainsString('asset_id=asset-9', $this->requests[0]['url']);
+    }
+
+    public function testRegisterWebhookReturnsIdAndSecret(): void
+    {
+        $client = $this->client($this->json(201, ['id' => 'wh1', 'signing_secret' => 'sek']));
+
+        $res = $client->registerWebhook('https://m.test/hook', ['message.status'], ['a1']);
+
+        $this->assertSame('wh1', $res['id']);
+        $this->assertSame('sek', $res['signing_secret']);
+        $this->assertSame('POST', $this->requests[0]['method']);
+        $this->assertStringEndsWith('/v1/webhook-endpoints', $this->requests[0]['url']);
+        $this->assertStringContainsString('"asset_external_ids":["a1"]', $this->requests[0]['body']);
+    }
+
+    public function testUpdateAndDeleteWebhook(): void
+    {
+        $client = $this->client(new MockResponse('', ['http_code' => 204]), new MockResponse('', ['http_code' => 204]));
+
+        $client->updateWebhook('wh1', ['url' => 'https://m.test/new']);
+        $client->deleteWebhook('wh1');
+
+        $this->assertSame('PATCH', $this->requests[0]['method']);
+        $this->assertStringEndsWith('/v1/webhook-endpoints/wh1', $this->requests[0]['url']);
+        $this->assertSame('DELETE', $this->requests[1]['method']);
+        $this->assertStringEndsWith('/v1/webhook-endpoints/wh1', $this->requests[1]['url']);
+    }
+
+    public function testDownloadMediaReturnsBytesWithAuth(): void
+    {
+        $client = $this->client(new MockResponse("\x89PNGdata", ['http_code' => 200]));
+
+        $this->assertSame("\x89PNGdata", $client->downloadMedia('https://api.example.test/v1/media/m1'));
+        $this->assertContains('Authorization: Bearer secret-key', $this->requests[0]['headers']);
+    }
+}

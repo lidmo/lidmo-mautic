@@ -14,6 +14,7 @@ return function (ContainerConfigurator $configurator): void {
 
     $excludes = [
         'Assets',
+        'Api',
     ];
 
     $services->load('MauticPlugin\\LidmoWhatsAppBundle\\', '../')
