@@ -1,0 +1,134 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MauticPlugin\LidmoWhatsAppBundle\Tests\Webhook;
+
+use Mautic\LeadBundle\Entity\DoNotContact as DNC;
+use Mautic\LeadBundle\Entity\Lead;
+use Mautic\LeadBundle\Model\DoNotContact;
+use MauticPlugin\LidmoWhatsAppBundle\Entity\WhatsAppMessageStat;
+use MauticPlugin\LidmoWhatsAppBundle\Entity\WhatsAppMessageStatRepository;
+use MauticPlugin\LidmoWhatsAppBundle\Webhook\StatusHandler;
+use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
+
+final class StatusHandlerTest extends TestCase
+{
+    /** @var WhatsAppMessageStatRepository&MockObject */
+    private WhatsAppMessageStatRepository $stats;
+
+    /** @var DoNotContact&MockObject */
+    private DoNotContact $dnc;
+
+    private StatusHandler $handler;
+
+    protected function setUp(): void
+    {
+        $this->stats   = $this->createMock(WhatsAppMessageStatRepository::class);
+        $this->dnc     = $this->createMock(DoNotContact::class);
+        $this->handler = new StatusHandler($this->stats, $this->dnc, new NullLogger());
+    }
+
+    private function stat(string $status): WhatsAppMessageStat
+    {
+        $stat = new WhatsAppMessageStat();
+        $stat->setLead(new Lead());
+        $stat->setStatus($status);
+        $this->stats->method('findOneByClientReference')->with('ref-1')->willReturn($stat);
+
+        return $stat;
+    }
+
+    /** @return array<string, mixed> */
+    private function event(string $status, ?string $errorCode = null): array
+    {
+        $data = ['provider_message_id' => 'wamid.1', 'status' => $status, 'client_reference' => 'ref-1'];
+        if (null !== $errorCode) {
+            $data['error_code'] = $errorCode;
+        }
+
+        return ['id' => 'e1', 'type' => 'message.status', 'data' => $data];
+    }
+
+    public function testSupportsOnlyMessageStatus(): void
+    {
+        self::assertTrue($this->handler->supports('message.status'));
+        self::assertFalse($this->handler->supports('message.received'));
+    }
+
+    public function testAdvancesStatusMonotonically(): void
+    {
+        $stat = $this->stat(WhatsAppMessageStat::STATUS_SENT);
+
+        $this->handler->handle($this->event('delivered'));
+        self::assertSame('delivered', $stat->getStatus());
+
+        $this->handler->handle($this->event('sent')); // late, out of order
+        self::assertSame('delivered', $stat->getStatus());
+
+        $this->handler->handle($this->event('delivered')); // replay is idempotent
+        self::assertSame('delivered', $stat->getStatus());
+
+        $this->handler->handle($this->event('read'));
+        self::assertSame('read', $stat->getStatus());
+
+        $this->handler->handle($this->event('delivered'));
+        self::assertSame('read', $stat->getStatus());
+        self::assertFalse($stat->isFailed());
+    }
+
+    public function testFailedHardAddsDncAndMarksFailed(): void
+    {
+        $stat = $this->stat(WhatsAppMessageStat::STATUS_SENT);
+        $this->dnc->expects(self::once())->method('addDncForContact')
+            ->with($stat->getLead(), 'whatsapp', DNC::BOUNCED, self::isType('string'));
+
+        $this->handler->handle($this->event('failed', '131026'));
+        self::assertTrue($stat->isFailed());
+        self::assertSame('failed', $stat->getStatus());
+
+        // replay: terminal, no second DNC (expects once above)
+        $this->handler->handle($this->event('failed', '131026'));
+    }
+
+    public function testFailedTransientMarksFailedWithoutDnc(): void
+    {
+        $stat = $this->stat(WhatsAppMessageStat::STATUS_PENDING);
+        $this->dnc->expects(self::never())->method('addDncForContact');
+
+        $this->handler->handle($this->event('failed', '131048'));
+        self::assertTrue($stat->isFailed());
+        self::assertSame('failed', $stat->getStatus());
+    }
+
+    public function testFailedDoesNotOverrideDelivered(): void
+    {
+        $stat = $this->stat(WhatsAppMessageStat::STATUS_DELIVERED);
+        $this->dnc->expects(self::never())->method('addDncForContact');
+
+        $this->handler->handle($this->event('failed', '131026'));
+        self::assertSame('delivered', $stat->getStatus());
+        self::assertFalse($stat->isFailed());
+    }
+
+    public function testFailedIsTerminalAgainstLaterSuccess(): void
+    {
+        $stat = $this->stat(WhatsAppMessageStat::STATUS_FAILED);
+        $stat->setIsFailed(true);
+
+        $this->handler->handle($this->event('delivered'));
+        self::assertSame('failed', $stat->getStatus());
+    }
+
+    public function testUnknownClientReferenceIsIgnoredNotCreated(): void
+    {
+        $this->stats->method('findOneByClientReference')->willReturn(null);
+        $this->stats->expects(self::never())->method('saveEntity');
+        $this->dnc->expects(self::never())->method('addDncForContact');
+
+        $this->handler->handle($this->event('failed', '131026'));
+        $this->handler->handle(['type' => 'message.status', 'data' => ['status' => 'sent']]); // no reference at all
+    }
+}
