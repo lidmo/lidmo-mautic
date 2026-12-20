@@ -1,0 +1,50 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MauticPlugin\LidmoWhatsAppBundle\Tests\Service;
+
+use Mautic\IntegrationsBundle\Helper\IntegrationsHelper;
+use Mautic\PluginBundle\Entity\Integration;
+use MauticPlugin\LidmoWhatsAppBundle\Integration\WhatsAppIntegration;
+use MauticPlugin\LidmoWhatsAppBundle\Service\LidmoClientFactory;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use Symfony\Contracts\HttpClient\HttpClientInterface;
+
+final class LidmoClientFactoryTest extends TestCase
+{
+    /** @param array<string, mixed> $keys */
+    private function factory(array $keys): LidmoClientFactory
+    {
+        $config = $this->createMock(Integration::class);
+        $config->method('getApiKeys')->willReturn($keys);
+        $integration = $this->createMock(WhatsAppIntegration::class);
+        $integration->method('getIntegrationConfiguration')->willReturn($config);
+        $helper = $this->createMock(IntegrationsHelper::class);
+        $helper->method('getIntegration')->willReturn($integration);
+
+        return new LidmoClientFactory($this->createMock(HttpClientInterface::class), $helper);
+    }
+
+    /** @return array<string, array{array<string, mixed>, bool}> */
+    public static function cases(): array
+    {
+        return [
+            'absent (never saved) is ON'  => [[], true],
+            'blank is ON'                 => [['create_unknown_contacts' => ''], true],
+            '1 is ON'                     => [['create_unknown_contacts' => '1'], true],
+            'any non-off value is ON'     => [['create_unknown_contacts' => 'yes'], true],
+            '0 is OFF'                    => [['create_unknown_contacts' => '0'], false],
+            'false string is OFF'         => [['create_unknown_contacts' => 'false'], false],
+            'boolean false is OFF'        => [['create_unknown_contacts' => false], false],
+        ];
+    }
+
+    /** @param array<string, mixed> $keys */
+    #[DataProvider('cases')]
+    public function testCreateUnknownContactsDefaultsOn(array $keys, bool $expected): void
+    {
+        self::assertSame($expected, $this->factory($keys)->createUnknownContacts());
+    }
+}

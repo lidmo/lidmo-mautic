@@ -138,4 +138,27 @@ final class ContactResolverTest extends MauticMysqlTestCase
         self::assertInstanceOf(Lead::class, $this->resolver()->resolve('5511955554444', null, null));
         self::assertSame($id, $this->resolver()->resolve('5511955554444', null, null)->getId());
     }
+
+    public function testBrazilInboundWithoutNineMatchesStoredWithNine(): void
+    {
+        $id = $this->insertLead(['mobile' => '+5511999998888'], '2026-02-01 10:00:00');
+
+        // Meta delivered the wa_id without the mobile 9
+        self::assertSame($id, $this->resolver()->resolve('551199998888', null, null)->getId());
+    }
+
+    public function testBrazilInboundWithNineMatchesStoredWithoutNine(): void
+    {
+        $id = $this->insertLead(['mobile' => '1199998888'], '2026-02-01 10:00:00');
+
+        self::assertSame($id, $this->resolver()->resolve('5511999998888', null, null)->getId());
+    }
+
+    public function testBrazilWithoutNineUnknownCreatesCanonicalWithNine(): void
+    {
+        $lead = $this->resolver(true)->resolve('551188887777', null, 'Joao');
+        $this->created[] = (int) $lead->getId();
+
+        self::assertSame('+5511988887777', $lead->getFieldValue('mobile'));
+    }
 }

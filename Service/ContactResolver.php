@@ -38,9 +38,20 @@ class ContactResolver
     {
         $from    = trim($from);
         $isBsuid = 1 === preg_match(self::BSUID_PATTERN, $from);
-        $e164    = $isBsuid ? null : $this->phoneResolver->toE164('+'.ltrim($from, '+'), $this->factory->defaultRegion());
+        $region  = $this->factory->defaultRegion();
+        $digits  = $isBsuid ? '' : ltrim($from, '+');
 
-        $id = $isBsuid ? $this->findByBsuid($from) : (null === $e164 ? null : $this->findByPhone($e164));
+        // Brazilian wa_ids may arrive with or without the mobile "9" (the BSP relays Meta's `from` verbatim).
+        $variants = $isBsuid ? [] : $this->brazilVariants($digits);
+        $e164     = null;
+        foreach ($variants as $candidate) {
+            $e164 = $this->phoneResolver->toE164('+'.$candidate, $region);
+            if (null !== $e164) {
+                break;
+            }
+        }
+
+        $id = $isBsuid ? $this->findByBsuid($from) : $this->findByPhone($variants);
         if (null !== $id) {
             $lead = $this->leadModel->getEntity($id);
             if ($lead instanceof Lead) {
@@ -68,20 +79,54 @@ class ContactResolver
         return false === $id ? null : (int) $id;
     }
 
-    private function findByPhone(string $e164): ?int
+    /**
+     * Digit strings that denote the same sender: the number as received plus, for Brazil (55), the with-9 and
+     * without-9 mobile forms. Other countries yield only the number as received.
+     *
+     * @return list<string>
+     */
+    private function brazilVariants(string $digits): array
     {
-        $util   = \libphonenumber\PhoneNumberUtil::getInstance();
-        $number = $util->parse($e164, null);
-        $full   = ltrim($e164, '+');
-        $local  = $util->getNationalSignificantNumber($number);
+        $variants = [$digits];
+        if (1 === preg_match('/^55(\d{2})(\d+)$/', $digits, $m)) {
+            [, $ddd, $rest] = $m;
+            if (8 === strlen($rest) && 1 === preg_match('/^[6-9]/', $rest)) {
+                array_unshift($variants, '55'.$ddd.'9'.$rest); // missing 9 -> canonical with-9 first
+            } elseif (9 === strlen($rest) && '9' === $rest[0]) {
+                $variants[] = '55'.$ddd.substr($rest, 1);
+            }
+        }
+
+        return array_values(array_unique($variants));
+    }
+
+    /**
+     * @param list<string> $variants digit strings (no +) of the same sender
+     */
+    private function findByPhone(array $variants): ?int
+    {
+        $util  = \libphonenumber\PhoneNumberUtil::getInstance();
+        $wants = [];
+        foreach ($variants as $digits) {
+            $wants[] = $digits;
+            try {
+                $wants[] = $util->getNationalSignificantNumber($util->parse('+'.$digits, null));
+            } catch (\libphonenumber\NumberParseException) {
+            }
+        }
+        $wants = array_values(array_unique(array_filter($wants, static fn (string $w): bool => '' !== $w)));
+        if ([] === $wants) {
+            return null;
+        }
 
         foreach (['mobile', 'phone'] as $column) {
             $stripped = "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(l.$column, ' ', ''), '-', ''), '(', ''), ')', ''), '.', '')";
             $id       = $this->connection->fetchOne(
                 'SELECT l.id FROM '.MAUTIC_TABLE_PREFIX.'leads l WHERE '.
-                "TRIM(LEADING '+' FROM $stripped) IN (:full, :local) ".
+                "TRIM(LEADING '+' FROM $stripped) IN (:wants) ".
                 'ORDER BY COALESCE(l.date_modified, l.date_added) DESC, l.id DESC LIMIT 1',
-                ['full' => $full, 'local' => $local]
+                ['wants' => $wants],
+                ['wants' => \Doctrine\DBAL\ArrayParameterType::STRING]
             );
             if (false !== $id) {
                 return (int) $id;
