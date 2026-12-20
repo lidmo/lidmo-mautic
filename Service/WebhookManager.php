@@ -69,11 +69,17 @@ class WebhookManager
             $this->assets($keys),
         );
 
+        $id     = trim((string) ($created['id'] ?? ''));
+        $secret = trim((string) ($created['signing_secret'] ?? ''));
+        if ('' === $id || '' === $secret) {
+            throw new \RuntimeException('Lidmo WhatsApp: the BSP returned no webhook endpoint id or signing secret.');
+        }
+
         $configuration = $this->integrationsHelper->getIntegration(WhatsAppIntegration::NAME)->getIntegrationConfiguration();
         // setApiKeys replaces the whole array: merge so api_key/base url etc. survive.
         $configuration->setApiKeys(array_merge($configuration->getApiKeys(), [
-            'webhook_endpoint_id' => (string) ($created['id'] ?? ''),
-            'webhook_secret'      => (string) ($created['signing_secret'] ?? ''),
+            'webhook_endpoint_id' => $id,
+            'webhook_secret'      => $secret,
         ]));
         $this->integrationsHelper->saveIntegrationConfiguration($configuration);
     }

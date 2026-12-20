@@ -8,6 +8,7 @@ use Mautic\IntegrationsBundle\Event\ConfigSaveEvent;
 use Mautic\IntegrationsBundle\IntegrationEvents;
 use MauticPlugin\LidmoWhatsAppBundle\Integration\WhatsAppIntegration;
 use MauticPlugin\LidmoWhatsAppBundle\Service\WebhookManager;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 
 /**
@@ -15,8 +16,10 @@ use Symfony\Component\EventDispatcher\EventSubscriberInterface;
  */
 final class ConfigSaveSubscriber implements EventSubscriberInterface
 {
-    public function __construct(private readonly WebhookManager $webhookManager)
-    {
+    public function __construct(
+        private readonly WebhookManager $webhookManager,
+        private readonly LoggerInterface $logger,
+    ) {
     }
 
     /**
@@ -38,6 +41,11 @@ final class ConfigSaveSubscriber implements EventSubscriberInterface
             return;
         }
 
-        $this->webhookManager->ensure();
+        try {
+            $this->webhookManager->ensure();
+        } catch (\Throwable $e) {
+            // Never break the operator's config save; credentials are already persisted. No config values logged.
+            $this->logger->error('Lidmo WhatsApp: webhook registration failed after config save.', ['exception' => $e::class]);
+        }
     }
 }

@@ -104,4 +104,31 @@ final class WebhookManagerTest extends TestCase
         self::assertSame('sec_new', $keys['webhook_secret']);
         self::assertSame('k', $keys['api_key']);
     }
+
+    /** @return array<string, array{array<string, mixed>}> */
+    public static function emptyResponses(): array
+    {
+        return [
+            'empty response' => [[]],
+            'missing secret' => [['id' => 'we_1']],
+            'missing id'     => [['signing_secret' => 's']],
+            'blank id'       => [['id' => '', 'signing_secret' => 's']],
+        ];
+    }
+
+    /** @param array<string, mixed> $response */
+    #[\PHPUnit\Framework\Attributes\DataProvider('emptyResponses')]
+    public function testRegisterRejectsEmptyIdOrSecretAndStoresNothing(array $response): void
+    {
+        $manager = $this->manager(['public_base_url' => 'https://mautic.example.com']);
+        $this->client->method('registerWebhook')->willReturn($response);
+        $this->helper->expects(self::never())->method('saveIntegrationConfiguration');
+
+        $this->expectException(\RuntimeException::class);
+        try {
+            $manager->ensure();
+        } finally {
+            self::assertArrayNotHasKey('webhook_endpoint_id', $this->config->getApiKeys());
+        }
+    }
 }
