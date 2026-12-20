@@ -39,7 +39,7 @@ class PhoneResolver
         return null;
     }
 
-    private function toE164(string $raw, string $region): ?string
+    public function toE164(string $raw, string $region): ?string
     {
         $util = PhoneNumberUtil::getInstance();
         try {

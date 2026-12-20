@@ -41,6 +41,21 @@ class LidmoClientFactory
     }
 
     /**
+     * Whether an inbound reply from an unknown sender creates a new contact. Defaults to ON when never saved;
+     * only an explicit off value ('0', 'false', 'no', 'off', '') after being saved disables it.
+     */
+    public function createUnknownContacts(): bool
+    {
+        $keys = $this->savedKeys();
+        if (!array_key_exists('create_unknown_contacts', $keys)) {
+            return true;
+        }
+        $value = $keys['create_unknown_contacts'];
+
+        return !(false === $value || in_array(strtolower(trim((string) $value)), ['0', 'false', 'no', 'off'], true));
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function savedKeys(): array

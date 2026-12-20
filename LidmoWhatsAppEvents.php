@@ -16,4 +16,15 @@ final class LidmoWhatsAppEvents
      * a \Mautic\CampaignBundle\Event\PendingEvent.
      */
     public const ON_CAMPAIGN_TRIGGER_BATCH_ACTION = 'lidmo_whatsapp.on_campaign_trigger_batch_action';
+
+    /**
+     * Dispatched with a {@see Event\ReplyEvent} for every inbound WhatsApp reply (after contact resolution).
+     */
+    public const ON_REPLY = 'lidmo_whatsapp.on_reply';
+
+    /**
+     * Decision handler for the `whatsapp.reply` campaign decision; receives a
+     * \Mautic\CampaignBundle\Event\DecisionEvent whose passthrough is the ReplyEvent.
+     */
+    public const ON_CAMPAIGN_REPLY = 'lidmo_whatsapp.on_campaign_reply';
 }
