@@ -18,7 +18,7 @@ use Psr\Log\LoggerInterface;
  *
  * Rules:
  *  - ranking pending(0) < sent(1) < delivered(2) < read(3); only forward moves are applied, never regress.
- *  - `failed` applies only from pending/sent. delivered/read are positive evidence and are never overwritten,
+ *  - `failed` applies only from pending/stale/sent. delivered/read are positive evidence and are never overwritten,
  *    and once failed the stat is terminal (a later success does not resurrect it).
  *  - hard (permanent) error code => WhatsApp DNC (BOUNCED). Transient codes (rate limits, spam, pair limits,
  *    re-engagement window, ...) only mark the stat failed.
@@ -47,6 +47,7 @@ final class StatusHandler implements WebhookEventHandler
 
     private const RANK = [
         WhatsAppMessageStat::STATUS_PENDING   => 0,
+        WhatsAppMessageStat::STATUS_STALE     => 0, // pending that waited too long (swept after 24h)
         WhatsAppMessageStat::STATUS_SENT      => 1,
         WhatsAppMessageStat::STATUS_DELIVERED => 2,
         WhatsAppMessageStat::STATUS_READ      => 3,
@@ -96,7 +97,7 @@ final class StatusHandler implements WebhookEventHandler
 
     private function applyFailure(WhatsAppMessageStat $stat, string $current, string $errorCode): void
     {
-        if (!in_array($current, [WhatsAppMessageStat::STATUS_PENDING, WhatsAppMessageStat::STATUS_SENT], true)) {
+        if (!in_array($current, [WhatsAppMessageStat::STATUS_PENDING, WhatsAppMessageStat::STATUS_STALE, WhatsAppMessageStat::STATUS_SENT], true)) {
             return; // already failed (replay) or already delivered/read
         }
 

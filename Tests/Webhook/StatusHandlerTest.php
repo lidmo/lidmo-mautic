@@ -122,6 +122,33 @@ final class StatusHandlerTest extends TestCase
         self::assertSame('failed', $stat->getStatus());
     }
 
+    public function testStaleStatAdvancesOnLateDelivered(): void
+    {
+        $stat = $this->stat(WhatsAppMessageStat::STATUS_STALE);
+
+        $this->handler->handle($this->event('delivered'));
+        self::assertSame('delivered', $stat->getStatus());
+    }
+
+    public function testStaleStatLateHardFailureAddsDnc(): void
+    {
+        $stat = $this->stat(WhatsAppMessageStat::STATUS_STALE);
+        $this->dnc->expects(self::once())->method('addDncForContact')
+            ->with($stat->getLead(), 'whatsapp', DNC::BOUNCED, self::isType('string'));
+
+        $this->handler->handle($this->event('failed', '131026'));
+        self::assertSame('failed', $stat->getStatus());
+        self::assertTrue($stat->isFailed());
+    }
+
+    public function testStaleStatIsNotRegressedByPendingEvent(): void
+    {
+        $stat = $this->stat(WhatsAppMessageStat::STATUS_STALE);
+
+        $this->handler->handle($this->event('pending'));
+        self::assertSame('stale', $stat->getStatus());
+    }
+
     public function testUnknownClientReferenceIsIgnoredNotCreated(): void
     {
         $this->stats->method('findOneByClientReference')->willReturn(null);
