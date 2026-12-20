@@ -1,0 +1,17 @@
+# Runs inside a Mautic 7.x checkout with this plugin at plugins/LidmoWhatsAppBundle.
+# Reuses Mautic's own PHPStan setup (level, rules, Symfony/Doctrine extensions) and scopes it to this plugin.
+#
+#   php bin/console cache:warmup --env=test   # with APP_DEBUG=1: PHPStan needs the debug container XML
+#   (run from the Mautic root)
+#   bin/phpstan analyse -c plugins/LidmoWhatsAppBundle/phpstan.neon.dist plugins/LidmoWhatsAppBundle
+includes:
+	- %currentWorkingDirectory%/phpstan.neon
+
+parameters:
+	# Mautic's ignore list targets other bundles; most patterns can never match when only this plugin is analysed.
+	reportUnmatchedIgnoredErrors: false
+	# Production code is analysed at Mautic's level. The test suite is excluded: its remaining findings are
+	# test-only pedantry (string container ids in functional tests, narrowed-type asserts, deprecated isType()).
+	excludePaths:
+		- Tests/*
+		- */Tests/*

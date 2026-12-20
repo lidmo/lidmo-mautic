@@ -1,0 +1,40 @@
+{
+    "name": "lidmo/mautic-whatsapp",
+    "description": "Native WhatsApp channel for Mautic 7 over the Lidmo BSP API: template campaign action, reply decision, delivery tracking.",
+    "type": "mautic-plugin",
+    "license": "Apache-2.0",
+    "keywords": ["mautic", "plugin", "whatsapp", "lidmo", "channel", "marketing-automation"],
+    "homepage": "https://github.com/lidmo/lidmo-mautic",
+    "authors": [
+        {
+            "name": "Lidmo",
+            "homepage": "https://lidmo.com.br"
+        }
+    ],
+    "extra": {
+        "install-directory-name": "LidmoWhatsAppBundle"
+    },
+    "require": {
+        "php": ">=8.2",
+        "mautic/core-lib": "^7.0"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^10.5",
+        "phpstan/phpstan": "^2.0",
+        "friendsofphp/php-cs-fixer": "^3.50"
+    },
+    "autoload": {
+        "psr-4": {
+            "MauticPlugin\\LidmoWhatsAppBundle\\": ""
+        },
+        "exclude-from-classmap": ["/Tests/"]
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "MauticPlugin\\LidmoWhatsAppBundle\\Tests\\": "Tests/"
+        }
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

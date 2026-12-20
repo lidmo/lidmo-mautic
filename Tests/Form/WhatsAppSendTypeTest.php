@@ -9,9 +9,9 @@ use MauticPlugin\LidmoWhatsAppBundle\Form\Type\WhatsAppSendType;
 use MauticPlugin\LidmoWhatsAppBundle\Service\TemplateCatalog;
 use MauticPlugin\LidmoWhatsAppBundle\Tests\Service\TemplatePayloadBuilderTest;
 use PHPUnit\Framework\TestCase;
-use Symfony\Component\Form\Forms;
-use Symfony\Component\Form\FormInterface;
 use Symfony\Component\Form\Extension\Validator\ValidatorExtension;
+use Symfony\Component\Form\FormInterface;
+use Symfony\Component\Form\Forms;
 use Symfony\Component\Validator\Validation;
 
 final class WhatsAppSendTypeTest extends TestCase

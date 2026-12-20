@@ -1,0 +1,33 @@
+<?php
+
+declare(strict_types=1);
+
+// Mautic-compatible code style (mirrors Mautic's own .php-cs-fixer.php rule set) scoped to this plugin.
+// Standalone:   vendor/bin/php-cs-fixer fix --dry-run --diff
+// In a Mautic checkout, point --config at this file and the plugin path.
+$finder = PhpCsFixer\Finder::create()
+    ->in(__DIR__)
+    ->exclude(['vendor', 'node_modules', '.superpowers']);
+
+return (new PhpCsFixer\Config())
+    ->setRules([
+        '@Symfony'               => true,
+        'binary_operator_spaces' => [
+            'operators' => [
+                '=>' => null,
+                '='  => null,
+            ],
+        ],
+        'phpdoc_to_comment' => false,
+        'ordered_imports'   => true,
+        'array_syntax'      => ['syntax' => 'short'],
+        'no_unused_imports' => true,
+        'no_alternative_syntax' => false,
+        'header_comment'        => ['header' => ''],
+        'multiline_whitespace_before_semicolons'           => true,
+        'nullable_type_declaration_for_default_null_value' => true,
+        'new_with_parentheses'                             => ['anonymous_class' => true],
+        'no_superfluous_phpdoc_tags'                       => ['allow_mixed' => true],
+    ])
+    ->setRiskyAllowed(false)
+    ->setFinder($finder);
