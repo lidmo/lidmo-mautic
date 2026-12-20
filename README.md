@@ -8,7 +8,7 @@ Native WhatsApp channel for **Mautic 7.3 LTS** over the [Lidmo](https://lidmo.co
 - **React** to inbound replies with the `Replies to WhatsApp` campaign decision (wildcard pattern match).
 - **Suppress** automatically on hard bounces (Do Not Contact, WhatsApp channel).
 
-License: Apache-2.0.
+License: GPL-3.0-or-later.
 
 ## Requirements
 
@@ -124,4 +124,4 @@ CI (`.github/workflows/ci.yml`) does exactly this on every push and pull request
 
 ## License
 
-Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+GNU General Public License v3.0 or later (GPL-3.0-or-later), matching Mautic core. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

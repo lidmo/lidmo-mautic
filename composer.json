@@ -2,8 +2,8 @@
     "name": "lidmo/mautic-whatsapp",
     "description": "Native WhatsApp channel for Mautic 7 over the Lidmo BSP API: template campaign action, reply decision, delivery tracking.",
     "type": "mautic-plugin",
-    "license": "Apache-2.0",
-    "keywords": ["mautic", "plugin", "whatsapp", "lidmo", "channel", "marketing-automation"],
+    "license": "GPL-3.0-or-later",
+    "keywords": ["mautic", "plugin", "whatsapp", "lidmo", "channel", "marketing-automation", "integration"],
     "homepage": "https://github.com/lidmo/lidmo-mautic",
     "authors": [
         {

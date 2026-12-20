@@ -1,6 +1,10 @@
 lidmo-mautic (Lidmo WhatsApp channel for Mautic)
-Copyright 2026 Lidmo
+Copyright 2026 Lidmo (https://lidmo.com.br)
 
-This product includes software developed at Lidmo (https://lidmo.com.br).
+This program is free software: you can redistribute it and/or modify it
+under the terms of the GNU General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option)
+any later version. See the LICENSE file for the full text.
 
-Licensed under the Apache License, Version 2.0. See the LICENSE file.
+This plugin builds on Mautic (https://www.mautic.org), which is licensed
+under the GNU General Public License v3.0.
