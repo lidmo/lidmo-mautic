@@ -10,6 +10,7 @@ use MauticPlugin\LidmoWhatsAppBundle\Integration\WhatsAppIntegration;
 use MauticPlugin\LidmoWhatsAppBundle\Security\SignatureVerifier;
 use MauticPlugin\LidmoWhatsAppBundle\Service\EventDeduper;
 use MauticPlugin\LidmoWhatsAppBundle\Webhook\WebhookEventHandler;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -29,6 +30,7 @@ final class WebhookController
         private readonly IntegrationsHelper $integrationsHelper,
         private readonly SignatureVerifier $verifier,
         private readonly EventDeduper $deduper,
+        private readonly LoggerInterface $logger,
         #[AutowireIterator('lidmo_whatsapp.webhook_handler')]
         private readonly iterable $handlers,
     ) {
@@ -57,10 +59,11 @@ final class WebhookController
             return new JsonResponse(['error' => 'invalid_payload'], Response::HTTP_BAD_REQUEST);
         }
 
-        $eventId = trim((string) $request->headers->get('X-Lidmo-Event-Id', ''));
-        if ('' === $eventId) {
-            return new JsonResponse(['error' => 'missing_event_id'], Response::HTTP_BAD_REQUEST);
-        }
+        // Dedup key MUST come from signed content: the X-Lidmo-Event-Id header is not covered by the HMAC,
+        // so an attacker could vary it to replay a captured body. Use the signed envelope id, else a hash of the signed body.
+        $eventId = isset($payload['id']) && is_string($payload['id']) && '' !== trim($payload['id'])
+            ? 'id:'.trim($payload['id'])
+            : 'body:'.hash('sha256', $rawBody);
         if ($this->deduper->isDuplicate($eventId)) {
             return new JsonResponse(['status' => 'duplicate'], Response::HTTP_OK);
         }
@@ -73,6 +76,7 @@ final class WebhookController
                 }
             }
         } catch (\Throwable $e) {
+            $this->logger->error('Lidmo WhatsApp webhook handler failed', ['exception_class' => $e::class, 'message' => $e->getMessage(), 'event_type' => $payload['type']]);
             // Let the BSP retry: un-mark the id, then fail without leaking details.
             $this->deduper->forget($eventId);
 

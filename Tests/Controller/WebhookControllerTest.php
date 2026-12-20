@@ -12,6 +12,7 @@ use MauticPlugin\LidmoWhatsAppBundle\Integration\WhatsAppIntegration;
 use MauticPlugin\LidmoWhatsAppBundle\Security\SignatureVerifier;
 use MauticPlugin\LidmoWhatsAppBundle\Service\EventDeduper;
 use MauticPlugin\LidmoWhatsAppBundle\Webhook\WebhookEventHandler;
+use Psr\Log\NullLogger;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 
 final class WebhookControllerTest extends MauticMysqlTestCase
@@ -22,10 +23,13 @@ final class WebhookControllerTest extends MauticMysqlTestCase
     /** @var list<array<string, mixed>> */
     private array $handled = [];
 
+    private bool $failOnce = false;
+
     protected function setUp(): void
     {
         parent::setUp();
         $this->handled = [];
+        $this->failOnce = false;
     }
 
     private function configure(?string $secret): void
@@ -44,9 +48,9 @@ final class WebhookControllerTest extends MauticMysqlTestCase
         $helper->saveIntegrationConfiguration($c);
         $this->em->clear();
 
-        $spy = new class($this->handled) implements WebhookEventHandler {
+        $spy = new class($this->handled, $this->failOnce) implements WebhookEventHandler {
             /** @param list<array<string, mixed>> $log */
-            public function __construct(private array &$log)
+            public function __construct(private array &$log, private bool &$failOnce)
             {
             }
 
@@ -57,6 +61,10 @@ final class WebhookControllerTest extends MauticMysqlTestCase
 
             public function handle(array $payload): void
             {
+                if ($this->failOnce) {
+                    $this->failOnce = false;
+                    throw new \RuntimeException('boom');
+                }
                 $this->log[] = $payload;
             }
         };
@@ -64,6 +72,7 @@ final class WebhookControllerTest extends MauticMysqlTestCase
             $helper,
             new SignatureVerifier(),
             new EventDeduper(new ArrayAdapter()),
+            new NullLogger(),
             [$spy],
         ));
     }
@@ -139,5 +148,43 @@ final class WebhookControllerTest extends MauticMysqlTestCase
         $this->post($body, $this->sign($body), null, 'evt_2');
         self::assertSame(200, $this->client->getResponse()->getStatusCode());
         self::assertSame([], $this->handled);
+    }
+
+    public function testSameSignedBodyWithDifferentEventIdHeaderIsDuplicate(): void
+    {
+        $this->configure(self::SECRET);
+        $body = '{"id":"evt_9","type":"message.status","data":{"status":"read"}}';
+        $sig  = $this->sign($body);
+
+        $this->post($body, $sig, null, 'hdr_a');
+        $this->post($body, $sig, null, 'hdr_b');
+        $this->post($body, $sig, null, 'hdr_c');
+
+        self::assertSame(200, $this->client->getResponse()->getStatusCode());
+        self::assertCount(1, $this->handled, 'attacker-controlled header must not bypass dedup');
+    }
+
+    public function testBodyWithoutIdDedupsOnBodyHash(): void
+    {
+        $this->configure(self::SECRET);
+        $body = '{"type":"message.status","data":{"status":"read"}}';
+        $this->post($body, $this->sign($body), null, 'h1');
+        $this->post($body, $this->sign($body), null, 'h2');
+        self::assertCount(1, $this->handled);
+    }
+
+    public function testHandlerFailureReturns500AndRetryReinvokes(): void
+    {
+        $this->configure(self::SECRET);
+        $this->failOnce = true;
+        $body           = '{"id":"evt_r","type":"message.status","data":{}}';
+
+        $this->post($body, $this->sign($body));
+        self::assertSame(500, $this->client->getResponse()->getStatusCode());
+        self::assertSame([], $this->handled);
+
+        $this->post($body, $this->sign($body));
+        self::assertSame(200, $this->client->getResponse()->getStatusCode());
+        self::assertCount(1, $this->handled, 'retry of a failed event must re-invoke the handler');
     }
 }
