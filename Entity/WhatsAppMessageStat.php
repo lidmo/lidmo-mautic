@@ -20,6 +20,7 @@ class WhatsAppMessageStat
     public const STATUS_DELIVERED = 'delivered';
     public const STATUS_READ      = 'read';
     public const STATUS_FAILED    = 'failed';
+    public const STATUS_STALE     = 'stale';
 
     private ?string $id = null;
 
