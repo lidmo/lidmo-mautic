@@ -41,17 +41,36 @@ class LidmoClientFactory
     }
 
     /**
-     * Whether an inbound reply from an unknown sender creates a new contact. Default ON: never saved, or saved
-     * blank (''), means ON. Only an explicit off value ('0', 'false', 'no', 'off', or boolean false) disables it.
+     * Whether an inbound reply from an unknown sender creates a new contact. Default OFF (opt-in):
+     * never saved, saved blank, or any non-affirmative value means OFF. Only an explicit affirmative
+     * value ('1', 'true', 'yes', 'on') enables it.
      */
     public function createUnknownContacts(): bool
     {
         $value = $this->savedKeys()['create_unknown_contacts'] ?? null;
-        if (null === $value || false === $value) {
-            return null === $value;
+        if (!is_scalar($value)) {
+            return false;
         }
 
-        return !in_array(strtolower(trim((string) $value)), ['0', 'false', 'no', 'off'], true);
+        return in_array(strtolower(trim((string) $value)), ['1', 'true', 'yes', 'on'], true);
+    }
+
+    /**
+     * Case-insensitive opt-out keywords: an inbound reply whose text equals one of these adds WhatsApp
+     * DNC (UNSUBSCRIBED) for the contact, independent of any campaign. Comma-separated; default empty.
+     *
+     * @return list<string>
+     */
+    public function optOutKeywords(): array
+    {
+        $raw = trim((string) ($this->savedKeys()['optout_keywords'] ?? ''));
+        if ('' === $raw) {
+            return [];
+        }
+
+        $tokens = array_map(static fn (string $t): string => mb_strtolower(trim($t)), explode(',', $raw));
+
+        return array_values(array_unique(array_filter($tokens, static fn (string $t): bool => '' !== $t)));
     }
 
     /**

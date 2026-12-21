@@ -7,7 +7,9 @@ namespace MauticPlugin\LidmoWhatsAppBundle\Tests\Webhook;
 use Mautic\AssetBundle\Entity\Asset;
 use Mautic\AssetBundle\Model\AssetModel;
 use Mautic\CoreBundle\Helper\CoreParametersHelper;
+use Mautic\LeadBundle\Entity\DoNotContact as DNC;
 use Mautic\LeadBundle\Entity\Lead;
+use Mautic\LeadBundle\Model\DoNotContact;
 use Mautic\LeadBundle\Tracker\ContactTracker;
 use MauticPlugin\LidmoWhatsAppBundle\Api\DownloadedMedia;
 use MauticPlugin\LidmoWhatsAppBundle\Api\LidmoClient;
@@ -37,6 +39,8 @@ final class ReplyHandlerTest extends TestCase
 
     private MockObject&ReplyTimeline $timeline;
 
+    private MockObject&DoNotContact $dnc;
+
     private ReplyHandler $handler;
 
     private Lead $lead;
@@ -44,6 +48,9 @@ final class ReplyHandlerTest extends TestCase
     private string $uploadDir;
 
     private bool $storeMedia = true;
+
+    /** @var list<string> */
+    private array $optOut = [];
 
     protected function setUp(): void
     {
@@ -55,10 +62,12 @@ final class ReplyHandlerTest extends TestCase
         $factory        = $this->createMock(LidmoClientFactory::class);
         $factory->method('create')->willReturn($this->client);
         $factory->method('storeInboundMedia')->willReturnCallback(fn (): bool => $this->storeMedia);
+        $factory->method('optOutKeywords')->willReturnCallback(fn (): array => $this->optOut);
         $this->assets     = $this->createMock(AssetModel::class);
         $this->dispatcher = $this->createMock(EventDispatcherInterface::class);
         $this->tracker    = $this->createMock(ContactTracker::class);
         $this->timeline   = $this->createMock(ReplyTimeline::class);
+        $this->dnc        = $this->createMock(DoNotContact::class);
 
         $this->uploadDir = sys_get_temp_dir().'/lidmo-reply-'.bin2hex(random_bytes(4));
         mkdir($this->uploadDir);
@@ -73,6 +82,7 @@ final class ReplyHandlerTest extends TestCase
             $this->dispatcher,
             $this->tracker,
             $this->timeline,
+            $this->dnc,
             new NullLogger(),
         );
     }
@@ -221,6 +231,30 @@ final class ReplyHandlerTest extends TestCase
         $this->timeline->expects(self::never())->method('log');
 
         $this->handler->handle($this->envelope(['text' => 'oi', 'media_url' => '/v1/media/m1?asset=a1']));
+    }
+
+    public function testOptOutKeywordAddsWhatsappDnc(): void
+    {
+        $this->optOut = ['stop', 'sair'];
+        $this->resolver->method('resolve')->willReturn($this->lead);
+        $this->timeline->method('alreadyLogged')->willReturn(false);
+        $this->dnc->expects(self::once())->method('addDncForContact')
+            ->with($this->lead, 'whatsapp', DNC::UNSUBSCRIBED, self::isType('string'));
+        $this->dispatcher->expects(self::once())->method('dispatch');
+        $this->timeline->expects(self::once())->method('log');
+
+        // Case-insensitive match against the configured keyword.
+        $this->handler->handle($this->envelope(['text' => 'STOP']));
+    }
+
+    public function testNonKeywordReplyDoesNotOptOut(): void
+    {
+        $this->optOut = ['stop'];
+        $this->resolver->method('resolve')->willReturn($this->lead);
+        $this->timeline->method('alreadyLogged')->willReturn(false);
+        $this->dnc->expects(self::never())->method('addDncForContact');
+
+        $this->handler->handle($this->envelope(['text' => 'quero comprar']));
     }
 
     public function testUnknownContactWithCreationDisabledIsIgnored(): void

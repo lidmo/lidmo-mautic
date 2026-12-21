@@ -7,6 +7,8 @@ namespace MauticPlugin\LidmoWhatsAppBundle\Webhook;
 use Mautic\AssetBundle\Entity\Asset;
 use Mautic\AssetBundle\Model\AssetModel;
 use Mautic\CoreBundle\Helper\CoreParametersHelper;
+use Mautic\LeadBundle\Entity\DoNotContact as DNC;
+use Mautic\LeadBundle\Model\DoNotContact;
 use Mautic\LeadBundle\Tracker\ContactTracker;
 use MauticPlugin\LidmoWhatsAppBundle\Api\DownloadedMedia;
 use MauticPlugin\LidmoWhatsAppBundle\Event\ReplyEvent;
@@ -43,6 +45,7 @@ final class ReplyHandler implements WebhookEventHandler
         private readonly EventDispatcherInterface $dispatcher,
         private readonly ContactTracker $contactTracker,
         private readonly ReplyTimeline $timeline,
+        private readonly DoNotContact $doNotContact,
         private readonly LoggerInterface $logger,
     ) {
     }
@@ -75,7 +78,15 @@ final class ReplyHandler implements WebhookEventHandler
             return;
         }
 
-        $text  = trim('' !== $this->string($data, 'text') ? $this->string($data, 'text') : $this->string($data, 'caption'));
+        $text = trim('' !== $this->string($data, 'text') ? $this->string($data, 'text') : $this->string($data, 'caption'));
+
+        // Plugin-level opt-out: a reply equal to a configured keyword suppresses future WhatsApp sends,
+        // independent of any campaign membership. The reply is still logged so there is a record of it.
+        if ('' !== $text && in_array(mb_strtolower($text), $this->clientFactory->optOutKeywords(), true)) {
+            $this->doNotContact->addDncForContact($lead, 'whatsapp', DNC::UNSUBSCRIBED, 'WhatsApp opt-out keyword');
+            $this->logger->info('Lidmo WhatsApp opt-out keyword, DNC added');
+        }
+
         $media = null;
         $url   = $this->string($data, 'media_url');
         if ('' !== $url && $this->clientFactory->storeInboundMedia()) {

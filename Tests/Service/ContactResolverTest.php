@@ -13,6 +13,8 @@ use MauticPlugin\LidmoWhatsAppBundle\Exception\UnknownContactException;
 use MauticPlugin\LidmoWhatsAppBundle\Service\ContactResolver;
 use MauticPlugin\LidmoWhatsAppBundle\Service\LidmoClientFactory;
 use MauticPlugin\LidmoWhatsAppBundle\Service\PhoneResolver;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 
 final class ContactResolverTest extends MauticMysqlTestCase
 {
@@ -52,6 +54,7 @@ final class ContactResolverTest extends MauticMysqlTestCase
             static::getContainer()->get('mautic.lead.model.lead'),
             new PhoneResolver(),
             $factory,
+            new LockFactory(new InMemoryStore()),
         );
     }
 

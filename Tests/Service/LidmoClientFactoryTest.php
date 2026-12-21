@@ -32,21 +32,44 @@ final class LidmoClientFactoryTest extends TestCase
     public static function cases(): array
     {
         return [
-            'absent (never saved) is ON'  => [[], true],
-            'blank is ON'                 => [['create_unknown_contacts' => ''], true],
-            '1 is ON'                     => [['create_unknown_contacts' => '1'], true],
-            'any non-off value is ON'     => [['create_unknown_contacts' => 'yes'], true],
-            '0 is OFF'                    => [['create_unknown_contacts' => '0'], false],
-            'false string is OFF'         => [['create_unknown_contacts' => 'false'], false],
+            'absent (never saved) is OFF' => [[], false],
+            'blank is OFF'                => [['create_unknown_contacts' => ''], false],
             'boolean false is OFF'        => [['create_unknown_contacts' => false], false],
+            'no value is OFF'             => [['create_unknown_contacts' => '0'], false],
+            'arbitrary value is OFF'      => [['create_unknown_contacts' => 'maybe'], false],
+            '1 is ON'                     => [['create_unknown_contacts' => '1'], true],
+            'yes is ON'                   => [['create_unknown_contacts' => 'yes'], true],
+            'true is ON'                  => [['create_unknown_contacts' => 'true'], true],
         ];
     }
 
     /** @param array<string, mixed> $keys */
     #[DataProvider('cases')]
-    public function testCreateUnknownContactsDefaultsOn(array $keys, bool $expected): void
+    public function testCreateUnknownContactsDefaultsOff(array $keys, bool $expected): void
     {
         self::assertSame($expected, $this->factory($keys)->createUnknownContacts());
+    }
+
+    /** @return array<string, array{array<string, mixed>, list<string>}> */
+    public static function optOutCases(): array
+    {
+        return [
+            'absent is empty'   => [[], []],
+            'blank is empty'    => [['optout_keywords' => ''], []],
+            'single'            => [['optout_keywords' => 'STOP'], ['stop']],
+            'comma list lower'  => [['optout_keywords' => 'STOP, Sair, parar'], ['stop', 'sair', 'parar']],
+            'dedup + trim'      => [['optout_keywords' => 'stop, stop ,  '], ['stop']],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $keys
+     * @param list<string>         $expected
+     */
+    #[DataProvider('optOutCases')]
+    public function testOptOutKeywordsParsing(array $keys, array $expected): void
+    {
+        self::assertSame($expected, $this->factory($keys)->optOutKeywords());
     }
 
     /** @return array<string, array{array<string, mixed>, bool}> */

@@ -8,6 +8,7 @@ use Doctrine\DBAL\Connection;
 use Mautic\LeadBundle\Entity\Lead;
 use Mautic\LeadBundle\Model\LeadModel;
 use MauticPlugin\LidmoWhatsAppBundle\Exception\UnknownContactException;
+use Symfony\Component\Lock\LockFactory;
 
 /**
  * Maps an inbound WhatsApp sender to a Mautic contact.
@@ -28,6 +29,7 @@ class ContactResolver
         private readonly LeadModel $leadModel,
         private readonly PhoneResolver $phoneResolver,
         private readonly LidmoClientFactory $factory,
+        private readonly LockFactory $lockFactory,
     ) {
     }
 
@@ -51,22 +53,30 @@ class ContactResolver
             }
         }
 
-        $id = $isBsuid ? $this->findByBsuid($from) : $this->findByPhone($variants);
-        if (null !== $id) {
-            $lead = $this->leadModel->getEntity($id);
-            if ($lead instanceof Lead) {
-                return $lead;
+        // Serialize find-or-create per sender so two simultaneous first replies from the same unknown
+        // sender cannot each insert a contact; the second waits, then finds the one the first created.
+        $lock = $this->lockFactory->createLock('lidmo-wa-contact:'.sha1($from), 15.0);
+        $lock->acquire(true);
+        try {
+            $id = $isBsuid ? $this->findByBsuid($from) : $this->findByPhone($variants);
+            if (null !== $id) {
+                $lead = $this->leadModel->getEntity($id);
+                if ($lead instanceof Lead) {
+                    return $lead;
+                }
             }
-        }
 
-        if (!$this->factory->createUnknownContacts()) {
-            throw new UnknownContactException('Reply from an unknown WhatsApp sender and contact creation is disabled.');
-        }
-        if (!$isBsuid && null === $e164) {
-            throw new UnknownContactException('Reply sender is neither a valid phone number nor a BSUID.');
-        }
+            if (!$this->factory->createUnknownContacts()) {
+                throw new UnknownContactException('Reply from an unknown WhatsApp sender and contact creation is disabled.');
+            }
+            if (!$isBsuid && null === $e164) {
+                throw new UnknownContactException('Reply sender is neither a valid phone number nor a BSUID.');
+            }
 
-        return $this->create($isBsuid ? null : $e164, $isBsuid ? $from : null, $name);
+            return $this->create($isBsuid ? null : $e164, $isBsuid ? $from : null, $name);
+        } finally {
+            $lock->release();
+        }
     }
 
     private function findByBsuid(string $bsuid): ?int
