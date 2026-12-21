@@ -9,6 +9,7 @@ use Mautic\AssetBundle\Model\AssetModel;
 use Mautic\CoreBundle\Helper\CoreParametersHelper;
 use Mautic\LeadBundle\Entity\Lead;
 use Mautic\LeadBundle\Tracker\ContactTracker;
+use MauticPlugin\LidmoWhatsAppBundle\Api\DownloadedMedia;
 use MauticPlugin\LidmoWhatsAppBundle\Api\LidmoClient;
 use MauticPlugin\LidmoWhatsAppBundle\Event\ReplyEvent;
 use MauticPlugin\LidmoWhatsAppBundle\Exception\UnknownContactException;
@@ -133,7 +134,10 @@ final class ReplyHandlerTest extends TestCase
         $this->client->expects(self::once())->method('downloadMedia')
             ->with('/v1/media/m1?asset=a1')
             // 1x1 transparent PNG
-            ->willReturn((string) base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='));
+            ->willReturn(new DownloadedMedia(
+                (string) base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='),
+                'image/png',
+            ));
 
         $saved = null;
         $fileExisted = false;

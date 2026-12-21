@@ -8,6 +8,7 @@ use Mautic\AssetBundle\Entity\Asset;
 use Mautic\AssetBundle\Model\AssetModel;
 use Mautic\CoreBundle\Helper\CoreParametersHelper;
 use Mautic\LeadBundle\Tracker\ContactTracker;
+use MauticPlugin\LidmoWhatsAppBundle\Api\DownloadedMedia;
 use MauticPlugin\LidmoWhatsAppBundle\Event\ReplyEvent;
 use MauticPlugin\LidmoWhatsAppBundle\Exception\UnknownContactException;
 use MauticPlugin\LidmoWhatsAppBundle\LidmoWhatsAppEvents;
@@ -79,10 +80,12 @@ final class ReplyHandler implements WebhookEventHandler
         $url   = $this->string($data, 'media_url');
         if ('' !== $url) {
             try {
-                $media = $this->storeMedia($url, $providerId);
+                $downloaded = $this->clientFactory->create()->downloadMedia($url);
+                $media      = $this->storeMedia($downloaded, $providerId);
             } catch (\Throwable $e) {
                 // The text reply (and the campaign decision) must not be lost because the media fetch failed.
-                $this->logger->warning('Lidmo WhatsApp reply media could not be stored', ['exception_class' => $e::class]);
+                // Carry the reason (our own sanitized exception text / HTTP status), never the contact's data.
+                $this->logger->warning('Lidmo WhatsApp reply media could not be stored', ['exception_class' => $e::class, 'reason' => $e->getMessage()]);
             }
         }
 
@@ -93,16 +96,15 @@ final class ReplyHandler implements WebhookEventHandler
         $this->timeline->log($lead, $providerId, $text, $media);
     }
 
-    private function storeMedia(string $mediaUrl, string $providerId): Asset
+    private function storeMedia(DownloadedMedia $media, string $providerId): Asset
     {
-        $bytes = $this->clientFactory->create()->downloadMedia($mediaUrl);
-        $tmp   = tempnam(sys_get_temp_dir(), 'lidmo-wa-');
+        $tmp = tempnam(sys_get_temp_dir(), 'lidmo-wa-');
         if (false === $tmp) {
             throw new \RuntimeException('Cannot allocate a temporary file for inbound media.');
         }
 
         try {
-            file_put_contents($tmp, $bytes);
+            file_put_contents($tmp, $media->bytes);
 
             $asset = new Asset();
             $asset->setStorageLocation('local');

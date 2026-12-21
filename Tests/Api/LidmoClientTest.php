@@ -12,7 +12,7 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 
 final class LidmoClientTest extends TestCase
 {
-    /** @var array<int, array{method: string, url: string, headers: array<int, string>, body: string}> */
+    /** @var array<int, array{method: string, url: string, headers: array<int, string>, body: string, options: array<string, mixed>}> */
     private array $requests = [];
 
     private function client(MockResponse ...$responses): LidmoClient
@@ -25,6 +25,7 @@ final class LidmoClientTest extends TestCase
                 'url'     => $url,
                 'headers' => $options['headers'] ?? [],
                 'body'    => (string) ($options['body'] ?? ''),
+                'options' => $options,
             ];
 
             return array_shift($queue);
@@ -167,11 +168,69 @@ final class LidmoClientTest extends TestCase
         $this->assertStringEndsWith('/v1/webhook-endpoints/wh1', $this->requests[1]['url']);
     }
 
-    public function testDownloadMediaReturnsBytesWithAuth(): void
+    public function testDownloadMediaResolvesRelativePathAgainstBaseWithAuth(): void
     {
-        $client = $this->client(new MockResponse("\x89PNGdata", ['http_code' => 200]));
+        $client = $this->client(new MockResponse("\x89PNGdata", [
+            'http_code'        => 200,
+            'response_headers' => ['content-type: image/png'],
+        ]));
 
-        $this->assertSame("\x89PNGdata", $client->downloadMedia('https://api.example.test/v1/media/m1'));
+        // The relay sends media_url as a relative path; it must be joined to the base URL.
+        $media = $client->downloadMedia('/v1/media/m1?asset=a1');
+
+        $this->assertSame("\x89PNGdata", $media->bytes);
+        $this->assertSame('image/png', $media->contentType);
+        $this->assertSame('https://api.example.test/v1/media/m1?asset=a1', $this->requests[0]['url']);
         $this->assertContains('Authorization: Bearer secret-key', $this->requests[0]['headers']);
+    }
+
+    public function testDownloadMediaAcceptsAbsoluteUrlOnBaseHost(): void
+    {
+        $client = $this->client(new MockResponse('ok', [
+            'http_code'        => 200,
+            'response_headers' => ['content-type: application/pdf'],
+        ]));
+
+        $media = $client->downloadMedia('https://api.example.test/v1/media/m2');
+
+        $this->assertSame('ok', $media->bytes);
+        $this->assertSame('application/pdf', $media->contentType);
+    }
+
+    public function testDownloadMediaDoesNotFollowRedirects(): void
+    {
+        $client = $this->client(new MockResponse('', ['http_code' => 200]));
+
+        $client->downloadMedia('/v1/media/m1');
+
+        $this->assertSame(0, $this->requests[0]['options']['max_redirects'] ?? null);
+    }
+
+    public function testDownloadMediaRejectsForeignHostWithoutSendingToken(): void
+    {
+        $client = $this->client(new MockResponse('secret-leak', ['http_code' => 200]));
+
+        try {
+            $client->downloadMedia('https://evil.example.com/v1/media/m1');
+            $this->fail('Expected LidmoApiException');
+        } catch (LidmoApiException $e) {
+            $this->assertSame('untrusted_media_host', $e->errorCode);
+        }
+
+        // The bearer token must never have been sent anywhere.
+        $this->assertSame([], $this->requests, 'no request should be issued to a foreign media host');
+    }
+
+    public function testDownloadMediaTreatsRedirectResponseAsError(): void
+    {
+        // With redirects disabled, a 3xx is returned (not followed); downloadMedia must reject it
+        // rather than return the redirect body, so the token never reaches the Location host.
+        $client = $this->client(new MockResponse('', [
+            'http_code'        => 302,
+            'response_headers' => ['location: https://cdn.example.net/signed'],
+        ]));
+
+        $this->expectException(LidmoApiException::class);
+        $client->downloadMedia('/v1/media/m1');
     }
 }
