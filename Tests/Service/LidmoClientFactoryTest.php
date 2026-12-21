@@ -69,6 +69,31 @@ final class LidmoClientFactoryTest extends TestCase
         self::assertSame($expected, $this->factory($keys)->storeInboundMedia());
     }
 
+    /** @return array<string, array{array<string, mixed>, list<string>}> */
+    public static function bounceCodeCases(): array
+    {
+        return [
+            'absent keeps default'      => [[], ['131026']],
+            'blank keeps default'       => [['hard_bounce_codes' => ''], ['131026']],
+            'single code'              => [['hard_bounce_codes' => '131026'], ['131026']],
+            'comma list'               => [['hard_bounce_codes' => '131026,131021'], ['131026', '131021']],
+            'space list'               => [['hard_bounce_codes' => '131026 131050'], ['131026', '131050']],
+            'non-digit tokens dropped' => [['hard_bounce_codes' => 'abc, 131050'], ['131050']],
+            'none disables'            => [['hard_bounce_codes' => 'none'], []],
+            'NONE case-insensitive'    => [['hard_bounce_codes' => 'NONE'], []],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $keys
+     * @param list<string>         $expected
+     */
+    #[DataProvider('bounceCodeCases')]
+    public function testHardBounceCodesParsing(array $keys, array $expected): void
+    {
+        self::assertSame($expected, $this->factory($keys)->hardBounceCodes());
+    }
+
     public function testIsEnabledReflectsPublishedState(): void
     {
         self::assertTrue($this->factory([], published: true)->isEnabled());

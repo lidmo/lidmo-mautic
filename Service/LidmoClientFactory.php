@@ -55,6 +55,32 @@ class LidmoClientFactory
     }
 
     /**
+     * Meta (WhatsApp Cloud API) error codes that are treated as permanent and trigger WhatsApp DNC
+     * (BOUNCED). Parsed from a comma/space-separated admin field; digit tokens only. Default {131026}
+     * when unset/blank; an explicitly saved empty value disables automatic DNC entirely. 131021
+     * (sender/recipient identical) is deliberately NOT in the default — it is a sender-config error.
+     *
+     * @return list<string>
+     */
+    public function hardBounceCodes(): array
+    {
+        $raw = strtolower(trim((string) ($this->savedKeys()['hard_bounce_codes'] ?? '')));
+
+        // Blank or absent keeps the default, so merely saving the config never silently disables
+        // DNC; the literal "none" disables automatic DNC entirely.
+        if ('' === $raw) {
+            return ['131026'];
+        }
+        if ('none' === $raw) {
+            return [];
+        }
+
+        $tokens = preg_split('/[\s,]+/', $raw) ?: [];
+
+        return array_values(array_filter($tokens, static fn (string $t): bool => 1 === preg_match('/^\d+$/', $t)));
+    }
+
+    /**
      * Whether inbound media is downloaded and stored as a Mautic asset. Default ON (absent or blank
      * means ON); only an explicit off value ('0', 'false', 'no', 'off', or boolean false) disables it.
      * When off, a reply's text and campaign decision are still processed; only the media is skipped.

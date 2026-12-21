@@ -8,6 +8,7 @@ use Mautic\LeadBundle\Entity\DoNotContact as DNC;
 use Mautic\LeadBundle\Model\DoNotContact;
 use MauticPlugin\LidmoWhatsAppBundle\Entity\WhatsAppMessageStat;
 use MauticPlugin\LidmoWhatsAppBundle\Entity\WhatsAppMessageStatRepository;
+use MauticPlugin\LidmoWhatsAppBundle\Service\LidmoClientFactory;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -20,8 +21,9 @@ use Psr\Log\LoggerInterface;
  *  - ranking pending(0) < sent(1) < delivered(2) < read(3); only forward moves are applied, never regress.
  *  - `failed` applies only from pending/stale/sent. delivered/read are positive evidence and are never overwritten,
  *    and once failed the stat is terminal (a later success does not resurrect it).
- *  - hard (permanent) error code => WhatsApp DNC (BOUNCED). Transient codes (rate limits, spam, pair limits,
- *    re-engagement window, ...) only mark the stat failed.
+ *  - a failure is always recorded on the stat; a configured permanent error code (default {131026})
+ *    additionally adds WhatsApp DNC (BOUNCED). Every other code (rate limits, spam, pair limits,
+ *    re-engagement window, 131021 sender/recipient identical, ...) only marks the stat failed.
  *  - unknown/absent client_reference => ignored (never fabricate rows).
  *
  * Idempotency: forward-only ranking + terminal failed make replays no-ops; the DNC is added before the
@@ -36,15 +38,6 @@ final class StatusHandler implements WebhookEventHandler
 
     public const CHANNEL = 'whatsapp';
 
-    /**
-     * Permanent Meta (WhatsApp Cloud API) error codes: retrying can never succeed.
-     *  131026 message undeliverable (recipient is not a WhatsApp user / unreachable)
-     *  131021 recipient cannot be sender
-     * Deliberately conservative; everything else (131048 spam limit, 131049 ecosystem limit, 131056 pair rate,
-     * 130429 throughput, 131047 re-engagement, 131000 generic, ...) is treated as transient.
-     */
-    private const HARD_ERROR_CODES = ['131026', '131021'];
-
     private const RANK = [
         WhatsAppMessageStat::STATUS_PENDING   => 0,
         WhatsAppMessageStat::STATUS_STALE     => 0, // pending that waited too long (swept after 24h)
@@ -56,6 +49,7 @@ final class StatusHandler implements WebhookEventHandler
     public function __construct(
         private readonly WhatsAppMessageStatRepository $stats,
         private readonly DoNotContact $doNotContact,
+        private readonly LidmoClientFactory $clientFactory,
         private readonly LoggerInterface $logger,
     ) {
     }
@@ -101,8 +95,12 @@ final class StatusHandler implements WebhookEventHandler
             return; // already failed (replay) or already delivered/read
         }
 
+        // A delivery failure is always recorded on the stat. Suppression (DNC) is reserved for the
+        // admin-configured set of permanent error codes (default {131026}); a failure code outside
+        // that set — e.g. 131021 sender/recipient identical, a sender-config error — never bounces
+        // the contact.
         $lead = $stat->getLead();
-        if (null !== $lead && in_array($errorCode, self::HARD_ERROR_CODES, true)) {
+        if (null !== $lead && '' !== $errorCode && in_array($errorCode, $this->clientFactory->hardBounceCodes(), true)) {
             $this->doNotContact->addDncForContact($lead, self::CHANNEL, DNC::BOUNCED, 'WhatsApp delivery failed (error '.$errorCode.')');
             $this->logger->info('Lidmo WhatsApp hard bounce, DNC added', ['error_code' => $errorCode]);
         }
