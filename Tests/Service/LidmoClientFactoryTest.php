@@ -15,10 +15,11 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
 final class LidmoClientFactoryTest extends TestCase
 {
     /** @param array<string, mixed> $keys */
-    private function factory(array $keys): LidmoClientFactory
+    private function factory(array $keys, bool $published = true): LidmoClientFactory
     {
         $config = $this->createMock(Integration::class);
         $config->method('getApiKeys')->willReturn($keys);
+        $config->method('getIsPublished')->willReturn($published);
         $integration = $this->createMock(WhatsAppIntegration::class);
         $integration->method('getIntegrationConfiguration')->willReturn($config);
         $helper = $this->createMock(IntegrationsHelper::class);
@@ -66,5 +67,33 @@ final class LidmoClientFactoryTest extends TestCase
     public function testStoreInboundMediaDefaultsOn(array $keys, bool $expected): void
     {
         self::assertSame($expected, $this->factory($keys)->storeInboundMedia());
+    }
+
+    public function testIsEnabledReflectsPublishedState(): void
+    {
+        self::assertTrue($this->factory([], published: true)->isEnabled());
+        self::assertFalse($this->factory([], published: false)->isEnabled());
+    }
+
+    public function testCreateThrowsWhenIntegrationDisabled(): void
+    {
+        $factory = $this->factory(
+            ['lidmo_base_url' => 'https://api.example.test', 'api_key' => 'k'],
+            published: false,
+        );
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('disabled');
+        $factory->create();
+    }
+
+    public function testCreateBuildsClientWhenPublished(): void
+    {
+        $factory = $this->factory(
+            ['lidmo_base_url' => 'https://api.example.test', 'api_key' => 'k'],
+            published: true,
+        );
+
+        self::assertInstanceOf(\MauticPlugin\LidmoWhatsAppBundle\Api\LidmoClient::class, $factory->create());
     }
 }

@@ -82,17 +82,35 @@ class LidmoClientFactory
     }
 
     /**
-     * @throws \RuntimeException when the integration is absent or not configured
+     * Whether the integration exists and is published (enabled). A disabled integration must not
+     * send outbound messages or process inbound events.
+     */
+    public function isEnabled(): bool
+    {
+        try {
+            return $this->integrationsHelper->getIntegration(WhatsAppIntegration::NAME)->getIntegrationConfiguration()->getIsPublished();
+        } catch (IntegrationNotFoundException) {
+            return false;
+        }
+    }
+
+    /**
+     * @throws \RuntimeException when the integration is absent, disabled, or not configured
      */
     public function create(): LidmoClient
     {
         try {
             $integration = $this->integrationsHelper->getIntegration(WhatsAppIntegration::NAME);
-            $keys        = $integration->getIntegrationConfiguration()->getApiKeys();
+            $config      = $integration->getIntegrationConfiguration();
         } catch (IntegrationNotFoundException $e) {
             throw new \RuntimeException('Lidmo WhatsApp integration is not configured.', 0, $e);
         }
 
+        if (!$config->getIsPublished()) {
+            throw new \RuntimeException('Lidmo WhatsApp integration is disabled.');
+        }
+
+        $keys    = $config->getApiKeys();
         $baseUrl = (string) ($keys['lidmo_base_url'] ?? '');
         $apiKey  = (string) ($keys['api_key'] ?? '');
         if ('' === $baseUrl || '' === $apiKey) {
