@@ -73,11 +73,15 @@ jobs:
       - name: Configure and install Mautic
         env:
           DB_PORT: ${{ job.services.database.ports[3306] }}
-          MAUTIC_ENV: test
-          SYMFONY_ENV: test
+          # Mautic 7 runs on Symfony 6: the env var is APP_ENV (the old MAUTIC_ENV/SYMFONY_ENV
+          # names are Symfony 3 legacy and were silently ignored). The test env uses the `test_`
+          # table prefix, so install, plugin reload AND the PHPUnit suite must all run in it —
+          # otherwise install creates unprefixed tables and `plugins:reload --env=test` looks for
+          # `test_plugins`, which does not exist.
+          APP_ENV: test
         run: |
           cp .github/ci-files/local.php app/config/local.php
-          php bin/console mautic:install --force http://localhost
+          php bin/console mautic:install --force http://localhost --env=test
           php bin/console mautic:plugins:reload --env=test
 
       - name: Code style (PHP-CS-Fixer)
