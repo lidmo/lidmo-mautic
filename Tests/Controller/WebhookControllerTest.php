@@ -32,12 +32,12 @@ final class WebhookControllerTest extends MauticMysqlTestCase
         $this->failOnce = false;
     }
 
-    private function configure(?string $secret): void
+    private function configure(?string $secret, bool $published = true): void
     {
         $helper = static::getContainer()->get(IntegrationsHelper::class);
         $c      = new Integration();
         $c->setName(WhatsAppIntegration::NAME);
-        $c->setIsPublished(true);
+        $c->setIsPublished($published);
         $keys = ['api_key' => 'k', 'lidmo_base_url' => 'https://api.example.test'];
         if (null !== $secret) {
             $keys['webhook_secret'] = $secret;
@@ -124,6 +124,18 @@ final class WebhookControllerTest extends MauticMysqlTestCase
         $this->post($body, $this->sign($body), null, 'evt_1', 'text/plain');
         self::assertSame(400, $this->client->getResponse()->getStatusCode());
         self::assertSame([], $this->handled);
+    }
+
+    public function testDisabledIntegrationAcksAndDoesNotDispatch(): void
+    {
+        $this->configure(self::SECRET, published: false);
+        $body = '{"id":"evt_1","type":"message.status","data":{"status":"delivered"}}';
+
+        // Even a correctly signed event must be inert while the integration is unpublished.
+        $this->post($body, $this->sign($body));
+
+        self::assertSame(200, $this->client->getResponse()->getStatusCode());
+        self::assertSame([], $this->handled, 'a disabled integration must not dispatch to any handler');
     }
 
     public function testValidStatusEventInvokesHandlerOnceAndReplayIsIdempotent(): void

@@ -15,12 +15,16 @@ class LidmoClient
 {
     private const TIMEOUT = 10.0;
 
+    /** Hard cap on an inbound media body (32 MiB) — above WhatsApp's own media limits, below anything that would OOM. */
+    public const DEFAULT_MAX_MEDIA_BYTES = 33554432;
+
     private readonly string $baseUrl;
 
     public function __construct(
         private readonly HttpClientInterface $http,
         string $baseUrl,
         private readonly string $apiKey,
+        private readonly int $maxMediaBytes = self::DEFAULT_MAX_MEDIA_BYTES,
     ) {
         $this->baseUrl = rtrim($baseUrl, '/');
     }
@@ -79,16 +83,93 @@ class LidmoClient
         $this->request('DELETE', '/v1/webhook-endpoints/'.rawurlencode($id), [], [200, 202, 204]);
     }
 
-    public function downloadMedia(string $mediaUrl): string
+    /**
+     * Fetch an inbound media binary. The relay sends `media_url` as a path relative to the
+     * BSP (see lidmo-bsp relay.go mediaRelayURL); it is resolved against the configured base
+     * URL. An absolute URL is accepted only when its host matches the base URL host, so the
+     * API key is never sent to a third-party host. Redirects are NOT followed (max_redirects 0):
+     * a 3xx would otherwise carry the bearer token to the redirect target.
+     */
+    public function downloadMedia(string $mediaUrl): DownloadedMedia
     {
-        $response = $this->send('GET', $mediaUrl, []);
+        $response = $this->sendMedia($this->resolveMediaUrl($mediaUrl));
         $this->assertStatus($response, [200]);
 
+        // Stream into a buffer with a hard cap, cancelling the transfer the moment it is exceeded,
+        // so an oversized (or hostile) body can never be fully buffered into memory.
+        $bytes = '';
         try {
-            return $response->getContent(false);
+            foreach ($this->http->stream($response) as $chunk) {
+                $bytes .= $chunk->getContent();
+                if (strlen($bytes) > $this->maxMediaBytes) {
+                    $response->cancel();
+
+                    throw new MediaTooLargeException($this->maxMediaBytes);
+                }
+            }
         } catch (TransportExceptionInterface $e) {
             throw new LidmoApiException(0, null, $e->getMessage(), $e);
         }
+
+        return new DownloadedMedia($bytes, $this->contentType($response));
+    }
+
+    /**
+     * Resolve a relay `media_url` to an absolute URL on the BSP host, rejecting any other host.
+     */
+    private function resolveMediaUrl(string $mediaUrl): string
+    {
+        $mediaUrl = trim($mediaUrl);
+        if ('' === $mediaUrl) {
+            throw new LidmoApiException(0, 'invalid_media_url', 'Empty media URL.');
+        }
+
+        if (1 !== preg_match('#^[a-z][a-z0-9+.-]*://#i', $mediaUrl)) {
+            return $this->baseUrl.'/'.ltrim($mediaUrl, '/');
+        }
+
+        // An absolute URL must match the BSP origin exactly — scheme, host AND port — so the bearer
+        // is never sent cleartext (https→http downgrade) nor to another service on the same host.
+        $base = parse_url($this->baseUrl);
+        $url  = parse_url($mediaUrl);
+        if (!is_array($url) || !isset($url['host'])) {
+            throw new LidmoApiException(0, 'untrusted_media_host', 'Unparseable media URL.');
+        }
+        $sameScheme = 0 === strcasecmp((string) ($base['scheme'] ?? ''), (string) ($url['scheme'] ?? ''));
+        $sameHost   = 0 === strcasecmp((string) ($base['host'] ?? ''), (string) $url['host']);
+        $samePort   = ($base['port'] ?? null) === ($url['port'] ?? null);
+        if (!$sameScheme || !$sameHost || !$samePort) {
+            throw new LidmoApiException(0, 'untrusted_media_host', 'Refusing to send credentials to a media origin other than the configured BSP.');
+        }
+
+        return $mediaUrl;
+    }
+
+    private function sendMedia(string $url): ResponseInterface
+    {
+        try {
+            $response = $this->http->request('GET', $url, [
+                'headers'       => ['Authorization' => 'Bearer '.$this->apiKey],
+                'timeout'       => self::TIMEOUT,
+                'max_redirects' => 0,
+            ]);
+            $response->getStatusCode(); // forces the request; surfaces transport errors
+
+            return $response;
+        } catch (TransportExceptionInterface $e) {
+            throw new LidmoApiException(0, null, $e->getMessage(), $e);
+        }
+    }
+
+    private function contentType(ResponseInterface $response): string
+    {
+        try {
+            $headers = $response->getHeaders(false);
+        } catch (TransportExceptionInterface) {
+            return '';
+        }
+
+        return isset($headers['content-type'][0]) ? (string) $headers['content-type'][0] : '';
     }
 
     public function isSuspended(LidmoApiException $e): bool

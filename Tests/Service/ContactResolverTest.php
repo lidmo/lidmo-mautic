@@ -108,6 +108,23 @@ final class ContactResolverTest extends MauticMysqlTestCase
         self::assertSame($lead->getId(), $again->getId());
     }
 
+    public function testRepeatedUnknownResolveCreatesExactlyOneContact(): void
+    {
+        $before = (int) $this->connection->fetchOne(
+            'SELECT COUNT(*) FROM '.MAUTIC_TABLE_PREFIX."leads WHERE mobile = '+5511933334444'"
+        );
+
+        $a = $this->resolver(true)->resolve('5511933334444', null, 'Dup Test');
+        $b = $this->resolver(true)->resolve('5511933334444', null, 'Dup Test');
+        $this->created[] = (int) $a->getId();
+
+        self::assertSame($a->getId(), $b->getId());
+        $after = (int) $this->connection->fetchOne(
+            'SELECT COUNT(*) FROM '.MAUTIC_TABLE_PREFIX."leads WHERE mobile = '+5511933334444'"
+        );
+        self::assertSame($before + 1, $after, 'find-or-create under the sender lock must insert exactly one contact');
+    }
+
     public function testCreatesUnknownBsuidContactWithWaId(): void
     {
         $lead = $this->resolver(true)->resolve('BR.5550001', 'zé', null);

@@ -71,7 +71,9 @@ final class InstallUpdateSubscriberTest extends MauticMysqlTestCase
 
     public function testUpdateEventAlsoEnsuresField(): void
     {
-        $this->subscriber()->onPluginChange(new PluginUpdateEvent($this->plugin('LidmoWhatsAppBundle'), '0.0.1', null, null));
+        // metadata is `array` (non-nullable) on Mautic 7.0.0 and `?array` on 7.3 — pass [] so the
+        // event constructs on both; the subscriber ignores metadata when ensuring the lead field.
+        $this->subscriber()->onPluginChange(new PluginUpdateEvent($this->plugin('LidmoWhatsAppBundle'), '0.0.1', [], null));
 
         self::assertSame(1, $this->countFields());
     }

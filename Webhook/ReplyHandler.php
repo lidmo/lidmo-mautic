@@ -7,7 +7,10 @@ namespace MauticPlugin\LidmoWhatsAppBundle\Webhook;
 use Mautic\AssetBundle\Entity\Asset;
 use Mautic\AssetBundle\Model\AssetModel;
 use Mautic\CoreBundle\Helper\CoreParametersHelper;
+use Mautic\LeadBundle\Entity\DoNotContact as DNC;
+use Mautic\LeadBundle\Model\DoNotContact;
 use Mautic\LeadBundle\Tracker\ContactTracker;
+use MauticPlugin\LidmoWhatsAppBundle\Api\DownloadedMedia;
 use MauticPlugin\LidmoWhatsAppBundle\Event\ReplyEvent;
 use MauticPlugin\LidmoWhatsAppBundle\Exception\UnknownContactException;
 use MauticPlugin\LidmoWhatsAppBundle\LidmoWhatsAppEvents;
@@ -42,6 +45,7 @@ final class ReplyHandler implements WebhookEventHandler
         private readonly EventDispatcherInterface $dispatcher,
         private readonly ContactTracker $contactTracker,
         private readonly ReplyTimeline $timeline,
+        private readonly DoNotContact $doNotContact,
         private readonly LoggerInterface $logger,
     ) {
     }
@@ -74,15 +78,29 @@ final class ReplyHandler implements WebhookEventHandler
             return;
         }
 
-        $text  = trim('' !== $this->string($data, 'text') ? $this->string($data, 'text') : $this->string($data, 'caption'));
+        $text = trim('' !== $this->string($data, 'text') ? $this->string($data, 'text') : $this->string($data, 'caption'));
+
+        // Plugin-level opt-out: a reply equal to a configured keyword suppresses future WhatsApp sends,
+        // independent of any campaign membership. The reply is still logged so there is a record of it.
+        if ('' !== $text && in_array(mb_strtolower($text), $this->clientFactory->optOutKeywords(), true)) {
+            $this->doNotContact->addDncForContact($lead, 'whatsapp', DNC::UNSUBSCRIBED, 'WhatsApp opt-out keyword');
+            $this->logger->info('Lidmo WhatsApp opt-out keyword, DNC added');
+        }
+
         $media = null;
         $url   = $this->string($data, 'media_url');
-        if ('' !== $url) {
+        if ('' !== $url && $this->clientFactory->storeInboundMedia()) {
             try {
-                $media = $this->storeMedia($url, $providerId);
+                $downloaded = $this->clientFactory->create()->downloadMedia($url);
+                if ($this->isStorableType($downloaded->contentType)) {
+                    $media = $this->storeMedia($downloaded, $providerId);
+                } else {
+                    $this->logger->info('Lidmo WhatsApp reply media type not stored', ['content_type' => $downloaded->contentType]);
+                }
             } catch (\Throwable $e) {
                 // The text reply (and the campaign decision) must not be lost because the media fetch failed.
-                $this->logger->warning('Lidmo WhatsApp reply media could not be stored', ['exception_class' => $e::class]);
+                // Carry the reason (our own sanitized exception text / HTTP status), never the contact's data.
+                $this->logger->warning('Lidmo WhatsApp reply media could not be stored', ['exception_class' => $e::class, 'reason' => $e->getMessage()]);
             }
         }
 
@@ -93,16 +111,15 @@ final class ReplyHandler implements WebhookEventHandler
         $this->timeline->log($lead, $providerId, $text, $media);
     }
 
-    private function storeMedia(string $mediaUrl, string $providerId): Asset
+    private function storeMedia(DownloadedMedia $media, string $providerId): Asset
     {
-        $bytes = $this->clientFactory->create()->downloadMedia($mediaUrl);
-        $tmp   = tempnam(sys_get_temp_dir(), 'lidmo-wa-');
+        $tmp = tempnam(sys_get_temp_dir(), 'lidmo-wa-');
         if (false === $tmp) {
             throw new \RuntimeException('Cannot allocate a temporary file for inbound media.');
         }
 
         try {
-            file_put_contents($tmp, $bytes);
+            file_put_contents($tmp, $media->bytes);
 
             $asset = new Asset();
             $asset->setStorageLocation('local');
@@ -125,6 +142,35 @@ final class ReplyHandler implements WebhookEventHandler
                 @unlink($tmp);
             }
         }
+    }
+
+    /**
+     * Allowlist of inbound media types that are stored. Anything else (including an empty or unknown
+     * type) is skipped rather than written to disk; the reply itself is unaffected.
+     */
+    private function isStorableType(string $contentType): bool
+    {
+        $mime = strtolower(trim(explode(';', $contentType)[0]));
+        if ('' === $mime) {
+            return false;
+        }
+        foreach (['image/', 'video/', 'audio/'] as $prefix) {
+            if (str_starts_with($mime, $prefix)) {
+                return true;
+            }
+        }
+
+        return in_array($mime, [
+            'application/pdf',
+            'application/msword',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'application/vnd.ms-excel',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'application/vnd.ms-powerpoint',
+            'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+            'text/plain',
+            'text/csv',
+        ], true);
     }
 
     /**

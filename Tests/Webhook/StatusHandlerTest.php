@@ -9,6 +9,7 @@ use Mautic\LeadBundle\Entity\Lead;
 use Mautic\LeadBundle\Model\DoNotContact;
 use MauticPlugin\LidmoWhatsAppBundle\Entity\WhatsAppMessageStat;
 use MauticPlugin\LidmoWhatsAppBundle\Entity\WhatsAppMessageStatRepository;
+use MauticPlugin\LidmoWhatsAppBundle\Service\LidmoClientFactory;
 use MauticPlugin\LidmoWhatsAppBundle\Webhook\StatusHandler;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -24,11 +25,16 @@ final class StatusHandlerTest extends TestCase
 
     private StatusHandler $handler;
 
+    /** @var list<string> */
+    private array $bounceCodes = ['131026'];
+
     protected function setUp(): void
     {
-        $this->stats   = $this->createMock(WhatsAppMessageStatRepository::class);
-        $this->dnc     = $this->createMock(DoNotContact::class);
-        $this->handler = new StatusHandler($this->stats, $this->dnc, new NullLogger());
+        $this->stats = $this->createMock(WhatsAppMessageStatRepository::class);
+        $this->dnc   = $this->createMock(DoNotContact::class);
+        $factory     = $this->createMock(LidmoClientFactory::class);
+        $factory->method('hardBounceCodes')->willReturnCallback(fn (): array => $this->bounceCodes);
+        $this->handler = new StatusHandler($this->stats, $this->dnc, $factory, new NullLogger());
     }
 
     private function stat(string $status): WhatsAppMessageStat
@@ -91,6 +97,39 @@ final class StatusHandlerTest extends TestCase
 
         // replay: terminal, no second DNC (expects once above)
         $this->handler->handle($this->event('failed', '131026'));
+    }
+
+    public function testFailed131021RecordsFailureButDoesNotBounce(): void
+    {
+        // 131021 (sender/recipient identical) is a sender-config error: record the failure, never DNC.
+        $stat = $this->stat(WhatsAppMessageStat::STATUS_SENT);
+        $this->dnc->expects(self::never())->method('addDncForContact');
+
+        $this->handler->handle($this->event('failed', '131021'));
+        self::assertTrue($stat->isFailed());
+        self::assertSame('failed', $stat->getStatus());
+    }
+
+    public function testAdminConfiguredCodeAddsDnc(): void
+    {
+        $this->bounceCodes = ['131021']; // admin opts to treat 131021 as permanent
+        $stat              = $this->stat(WhatsAppMessageStat::STATUS_SENT);
+        $this->dnc->expects(self::once())->method('addDncForContact')
+            ->with($stat->getLead(), 'whatsapp', DNC::BOUNCED, self::isType('string'));
+
+        $this->handler->handle($this->event('failed', '131021'));
+        self::assertTrue($stat->isFailed());
+    }
+
+    public function testDncDisabledStillRecordsFailure(): void
+    {
+        $this->bounceCodes = []; // admin disabled automatic DNC ("none")
+        $stat              = $this->stat(WhatsAppMessageStat::STATUS_SENT);
+        $this->dnc->expects(self::never())->method('addDncForContact');
+
+        $this->handler->handle($this->event('failed', '131026'));
+        self::assertTrue($stat->isFailed());
+        self::assertSame('failed', $stat->getStatus());
     }
 
     public function testFailedTransientMarksFailedWithoutDnc(): void

@@ -6,6 +6,7 @@ namespace MauticPlugin\LidmoWhatsAppBundle\Controller;
 
 use Mautic\IntegrationsBundle\Exception\IntegrationNotFoundException;
 use Mautic\IntegrationsBundle\Helper\IntegrationsHelper;
+use Mautic\PluginBundle\Entity\Integration;
 use MauticPlugin\LidmoWhatsAppBundle\Integration\WhatsAppIntegration;
 use MauticPlugin\LidmoWhatsAppBundle\Security\SignatureVerifier;
 use MauticPlugin\LidmoWhatsAppBundle\Service\EventDeduper;
@@ -38,8 +39,16 @@ final class WebhookController
 
     public function __invoke(Request $request): Response
     {
+        // A disabled (unpublished) integration must do nothing: ack 200 so the BSP stops retrying,
+        // but never verify, parse, dedup or dispatch. Checked before the signature so a disabled
+        // integration is inert regardless of what is signed; a published one still 401s a bad signature.
+        $config = $this->integrationConfiguration();
+        if (null === $config || !$config->getIsPublished()) {
+            return new JsonResponse(['status' => 'disabled'], Response::HTTP_OK);
+        }
+
         $rawBody = $request->getContent();
-        $secret  = $this->signingSecret();
+        $secret  = trim((string) ($config->getApiKeys()['webhook_secret'] ?? ''));
 
         if ('' === $secret || !$this->verifier->verify(
             $rawBody,
@@ -86,14 +95,12 @@ final class WebhookController
         return new JsonResponse(['status' => 'ok'], Response::HTTP_OK);
     }
 
-    private function signingSecret(): string
+    private function integrationConfiguration(): ?Integration
     {
         try {
-            $keys = $this->integrationsHelper->getIntegration(WhatsAppIntegration::NAME)->getIntegrationConfiguration()->getApiKeys();
+            return $this->integrationsHelper->getIntegration(WhatsAppIntegration::NAME)->getIntegrationConfiguration();
         } catch (IntegrationNotFoundException) {
-            return '';
+            return null;
         }
-
-        return trim((string) ($keys['webhook_secret'] ?? ''));
     }
 }
