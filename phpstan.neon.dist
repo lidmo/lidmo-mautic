@@ -15,3 +15,9 @@ parameters:
 	excludePaths:
 		- Tests/*
 		- */Tests/*
+	ignoreErrors:
+		# ClassMetadataBuilder::addLead() was marked @deprecated in an early Mautic 7.0 and then
+		# reverted upstream (7.3 does not flag it); core entities still use addLead()/lead_id
+		# pervasively, so it is current supported API on the targeted line. The notice therefore
+		# only fires against the oldest supported core (7.0.0) and is a false positive here.
+		- '#Call to deprecated method addLead\(\) of class Mautic\\CoreBundle\\Doctrine\\Mapping\\ClassMetadataBuilder#'
