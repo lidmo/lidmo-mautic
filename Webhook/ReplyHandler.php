@@ -78,10 +78,14 @@ final class ReplyHandler implements WebhookEventHandler
         $text  = trim('' !== $this->string($data, 'text') ? $this->string($data, 'text') : $this->string($data, 'caption'));
         $media = null;
         $url   = $this->string($data, 'media_url');
-        if ('' !== $url) {
+        if ('' !== $url && $this->clientFactory->storeInboundMedia()) {
             try {
                 $downloaded = $this->clientFactory->create()->downloadMedia($url);
-                $media      = $this->storeMedia($downloaded, $providerId);
+                if ($this->isStorableType($downloaded->contentType)) {
+                    $media = $this->storeMedia($downloaded, $providerId);
+                } else {
+                    $this->logger->info('Lidmo WhatsApp reply media type not stored', ['content_type' => $downloaded->contentType]);
+                }
             } catch (\Throwable $e) {
                 // The text reply (and the campaign decision) must not be lost because the media fetch failed.
                 // Carry the reason (our own sanitized exception text / HTTP status), never the contact's data.
@@ -127,6 +131,35 @@ final class ReplyHandler implements WebhookEventHandler
                 @unlink($tmp);
             }
         }
+    }
+
+    /**
+     * Allowlist of inbound media types that are stored. Anything else (including an empty or unknown
+     * type) is skipped rather than written to disk; the reply itself is unaffected.
+     */
+    private function isStorableType(string $contentType): bool
+    {
+        $mime = strtolower(trim(explode(';', $contentType)[0]));
+        if ('' === $mime) {
+            return false;
+        }
+        foreach (['image/', 'video/', 'audio/'] as $prefix) {
+            if (str_starts_with($mime, $prefix)) {
+                return true;
+            }
+        }
+
+        return in_array($mime, [
+            'application/pdf',
+            'application/msword',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'application/vnd.ms-excel',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'application/vnd.ms-powerpoint',
+            'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+            'text/plain',
+            'text/csv',
+        ], true);
     }
 
     /**

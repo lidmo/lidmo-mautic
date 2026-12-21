@@ -42,6 +42,16 @@ final class ConfigAuthType extends AbstractType
             'empty_data'  => '1',
             'required'    => false,
         ]);
+        // Absent/never-saved means ON (LidmoClientFactory::storeInboundMedia); empty_data keeps a blank submit ON.
+        $builder->add('store_inbound_media', ChoiceType::class, [
+            'label'       => 'Download and store media from inbound replies',
+            'label_attr'  => ['class' => 'form-label'],
+            'attr'        => ['class' => 'form-control'],
+            'choices'     => ['Yes' => '1', 'No' => '0'],
+            'placeholder' => false,
+            'empty_data'  => '1',
+            'required'    => false,
+        ]);
         $builder->add('public_base_url', TextType::class, $text('Mautic public base URL'));
         $builder->add('webhook_endpoint_id', TextType::class, ['required' => false, 'attr' => ['class' => 'hide'], 'label' => false]);
         $builder->add('webhook_secret', TextType::class, ['required' => false, 'attr' => ['class' => 'hide'], 'label' => false]);

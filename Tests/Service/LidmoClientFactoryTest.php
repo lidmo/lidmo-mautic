@@ -47,4 +47,24 @@ final class LidmoClientFactoryTest extends TestCase
     {
         self::assertSame($expected, $this->factory($keys)->createUnknownContacts());
     }
+
+    /** @return array<string, array{array<string, mixed>, bool}> */
+    public static function storeMediaCases(): array
+    {
+        return [
+            'absent is ON'         => [[], true],
+            'blank is ON'          => [['store_inbound_media' => ''], true],
+            '1 is ON'              => [['store_inbound_media' => '1'], true],
+            '0 is OFF'             => [['store_inbound_media' => '0'], false],
+            'false string is OFF'  => [['store_inbound_media' => 'false'], false],
+            'boolean false is OFF' => [['store_inbound_media' => false], false],
+        ];
+    }
+
+    /** @param array<string, mixed> $keys */
+    #[DataProvider('storeMediaCases')]
+    public function testStoreInboundMediaDefaultsOn(array $keys, bool $expected): void
+    {
+        self::assertSame($expected, $this->factory($keys)->storeInboundMedia());
+    }
 }

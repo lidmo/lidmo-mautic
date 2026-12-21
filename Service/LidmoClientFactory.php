@@ -55,6 +55,21 @@ class LidmoClientFactory
     }
 
     /**
+     * Whether inbound media is downloaded and stored as a Mautic asset. Default ON (absent or blank
+     * means ON); only an explicit off value ('0', 'false', 'no', 'off', or boolean false) disables it.
+     * When off, a reply's text and campaign decision are still processed; only the media is skipped.
+     */
+    public function storeInboundMedia(): bool
+    {
+        $value = $this->savedKeys()['store_inbound_media'] ?? null;
+        if (null === $value || false === $value) {
+            return null === $value;
+        }
+
+        return !in_array(strtolower(trim((string) $value)), ['0', 'false', 'no', 'off'], true);
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function savedKeys(): array

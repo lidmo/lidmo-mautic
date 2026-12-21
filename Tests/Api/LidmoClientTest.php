@@ -6,6 +6,7 @@ namespace MauticPlugin\LidmoWhatsAppBundle\Tests\Api;
 
 use MauticPlugin\LidmoWhatsAppBundle\Api\LidmoApiException;
 use MauticPlugin\LidmoWhatsAppBundle\Api\LidmoClient;
+use MauticPlugin\LidmoWhatsAppBundle\Api\MediaTooLargeException;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
@@ -232,5 +233,18 @@ final class LidmoClientTest extends TestCase
 
         $this->expectException(LidmoApiException::class);
         $client->downloadMedia('/v1/media/m1');
+    }
+
+    public function testDownloadMediaAbortsWhenBodyExceedsCap(): void
+    {
+        $http = new MockHttpClient(static fn (): MockResponse => new MockResponse(
+            str_repeat('A', 100),
+            ['http_code' => 200, 'response_headers' => ['content-type: image/png']]
+        ));
+        // Cap of 8 bytes against a 100-byte body: the stream must be cut short.
+        $client = new LidmoClient($http, 'https://api.example.test', 'k', 8);
+
+        $this->expectException(MediaTooLargeException::class);
+        $client->downloadMedia('/v1/media/big');
     }
 }

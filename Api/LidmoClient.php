@@ -15,12 +15,16 @@ class LidmoClient
 {
     private const TIMEOUT = 10.0;
 
+    /** Hard cap on an inbound media body (32 MiB) — above WhatsApp's own media limits, below anything that would OOM. */
+    public const DEFAULT_MAX_MEDIA_BYTES = 33554432;
+
     private readonly string $baseUrl;
 
     public function __construct(
         private readonly HttpClientInterface $http,
         string $baseUrl,
         private readonly string $apiKey,
+        private readonly int $maxMediaBytes = self::DEFAULT_MAX_MEDIA_BYTES,
     ) {
         $this->baseUrl = rtrim($baseUrl, '/');
     }
@@ -91,8 +95,18 @@ class LidmoClient
         $response = $this->sendMedia($this->resolveMediaUrl($mediaUrl));
         $this->assertStatus($response, [200]);
 
+        // Stream into a buffer with a hard cap, cancelling the transfer the moment it is exceeded,
+        // so an oversized (or hostile) body can never be fully buffered into memory.
+        $bytes = '';
         try {
-            $bytes = $response->getContent(false);
+            foreach ($this->http->stream($response) as $chunk) {
+                $bytes .= $chunk->getContent();
+                if (strlen($bytes) > $this->maxMediaBytes) {
+                    $response->cancel();
+
+                    throw new MediaTooLargeException($this->maxMediaBytes);
+                }
+            }
         } catch (TransportExceptionInterface $e) {
             throw new LidmoApiException(0, null, $e->getMessage(), $e);
         }

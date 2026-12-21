@@ -43,6 +43,8 @@ final class ReplyHandlerTest extends TestCase
 
     private string $uploadDir;
 
+    private bool $storeMedia = true;
+
     protected function setUp(): void
     {
         $this->lead = new Lead();
@@ -52,6 +54,7 @@ final class ReplyHandlerTest extends TestCase
         $this->client   = $this->createMock(LidmoClient::class);
         $factory        = $this->createMock(LidmoClientFactory::class);
         $factory->method('create')->willReturn($this->client);
+        $factory->method('storeInboundMedia')->willReturnCallback(fn (): bool => $this->storeMedia);
         $this->assets     = $this->createMock(AssetModel::class);
         $this->dispatcher = $this->createMock(EventDispatcherInterface::class);
         $this->tracker    = $this->createMock(ContactTracker::class);
@@ -179,6 +182,34 @@ final class ReplyHandlerTest extends TestCase
         $this->dispatcher->expects(self::once())->method('dispatch');
 
         $this->handler->handle($this->envelope(['text' => 'oi', 'media_url' => '/v1/media/m1?asset=a1']));
+    }
+
+    public function testMediaStorageDisabledSkipsDownloadButDeliversReply(): void
+    {
+        $this->storeMedia = false;
+        $this->resolver->method('resolve')->willReturn($this->lead);
+        $this->timeline->method('alreadyLogged')->willReturn(false);
+        $this->client->expects(self::never())->method('downloadMedia');
+        $this->assets->expects(self::never())->method('saveEntity');
+        $this->dispatcher->expects(self::once())->method('dispatch');
+        $this->timeline->expects(self::once())->method('log')
+            ->with($this->lead, 'wamid.AAA', 'oi', null);
+
+        $this->handler->handle($this->envelope(['text' => 'oi', 'type' => 'image', 'media_url' => '/v1/media/m1?asset=a1']));
+    }
+
+    public function testDisallowedMediaTypeIsNotStoredButReplyDelivered(): void
+    {
+        $this->resolver->method('resolve')->willReturn($this->lead);
+        $this->timeline->method('alreadyLogged')->willReturn(false);
+        $this->client->expects(self::once())->method('downloadMedia')
+            ->willReturn(new DownloadedMedia('<html>nope</html>', 'text/html'));
+        $this->assets->expects(self::never())->method('saveEntity');
+        $this->dispatcher->expects(self::once())->method('dispatch');
+        $this->timeline->expects(self::once())->method('log')
+            ->with($this->lead, 'wamid.AAA', 'oi', null);
+
+        $this->handler->handle($this->envelope(['text' => 'oi', 'type' => 'document', 'media_url' => '/v1/media/m1?asset=a1']));
     }
 
     public function testReplayOfAlreadyLoggedMessageIsNoOp(): void
