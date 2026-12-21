@@ -7,6 +7,12 @@ on:
 
 env:
   PLUGIN_DIR: plugins/LidmoWhatsAppBundle # must match extra.install-directory-name in composer.json
+  # Mautic selects its test environment (which applies the `test_` table prefix and registers
+  # the test-only tblprefix subscriber) from MAUTIC_ENV/SYMFONY_ENV, not Symfony's APP_ENV.
+  # This mirrors mautic/mautic's own PHPUnit workflow. The functional suite (MauticMysqlTestCase)
+  # builds its own schema, so no mautic:install / plugins:reload step is needed.
+  MAUTIC_ENV: test
+  SYMFONY_ENV: test
 
 jobs:
   test:
@@ -69,20 +75,6 @@ jobs:
 
       - name: Install Mautic dependencies
         run: composer install --no-interaction --prefer-dist --no-progress
-
-      - name: Configure and install Mautic
-        env:
-          DB_PORT: ${{ job.services.database.ports[3306] }}
-          # Mautic 7 runs on Symfony 6: the env var is APP_ENV (the old MAUTIC_ENV/SYMFONY_ENV
-          # names are Symfony 3 legacy and were silently ignored). The test env uses the `test_`
-          # table prefix, so install, plugin reload AND the PHPUnit suite must all run in it —
-          # otherwise install creates unprefixed tables and `plugins:reload --env=test` looks for
-          # `test_plugins`, which does not exist.
-          APP_ENV: test
-        run: |
-          cp .github/ci-files/local.php app/config/local.php
-          php bin/console mautic:install --force http://localhost --env=test
-          php bin/console mautic:plugins:reload --env=test
 
       - name: Code style (PHP-CS-Fixer)
         run: bin/php-cs-fixer fix --config=${{ env.PLUGIN_DIR }}/.php-cs-fixer.dist.php --dry-run --diff
