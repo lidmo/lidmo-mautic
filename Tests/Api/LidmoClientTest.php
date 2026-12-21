@@ -222,6 +222,20 @@ final class LidmoClientTest extends TestCase
         $this->assertSame([], $this->requests, 'no request should be issued to a foreign media host');
     }
 
+    public function testDownloadMediaRejectsSchemeDowngradeAndPortChangeOnSameHost(): void
+    {
+        foreach (['http://api.example.test/v1/media/m1', 'https://api.example.test:9999/v1/media/m1'] as $url) {
+            $client = $this->client(new MockResponse('leak', ['http_code' => 200]));
+            try {
+                $client->downloadMedia($url);
+                $this->fail('Expected LidmoApiException for '.$url);
+            } catch (LidmoApiException $e) {
+                $this->assertSame('untrusted_media_host', $e->errorCode, $url);
+            }
+            $this->assertSame([], $this->requests, 'no request/token for '.$url);
+        }
+    }
+
     public function testDownloadMediaTreatsRedirectResponseAsError(): void
     {
         // With redirects disabled, a 3xx is returned (not followed); downloadMedia must reject it

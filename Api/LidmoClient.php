@@ -124,14 +124,22 @@ class LidmoClient
             throw new LidmoApiException(0, 'invalid_media_url', 'Empty media URL.');
         }
 
-        if (1 !== preg_match('#^https?://#i', $mediaUrl)) {
+        if (1 !== preg_match('#^[a-z][a-z0-9+.-]*://#i', $mediaUrl)) {
             return $this->baseUrl.'/'.ltrim($mediaUrl, '/');
         }
 
-        $baseHost = (string) parse_url($this->baseUrl, PHP_URL_HOST);
-        $urlHost  = (string) parse_url($mediaUrl, PHP_URL_HOST);
-        if ('' === $urlHost || 0 !== strcasecmp($baseHost, $urlHost)) {
-            throw new LidmoApiException(0, 'untrusted_media_host', 'Refusing to send credentials to a media host other than the configured BSP.');
+        // An absolute URL must match the BSP origin exactly — scheme, host AND port — so the bearer
+        // is never sent cleartext (https→http downgrade) nor to another service on the same host.
+        $base = parse_url($this->baseUrl);
+        $url  = parse_url($mediaUrl);
+        if (!is_array($url) || !isset($url['host'])) {
+            throw new LidmoApiException(0, 'untrusted_media_host', 'Unparseable media URL.');
+        }
+        $sameScheme = 0 === strcasecmp((string) ($base['scheme'] ?? ''), (string) ($url['scheme'] ?? ''));
+        $sameHost   = 0 === strcasecmp((string) ($base['host'] ?? ''), (string) $url['host']);
+        $samePort   = ($base['port'] ?? null) === ($url['port'] ?? null);
+        if (!$sameScheme || !$sameHost || !$samePort) {
+            throw new LidmoApiException(0, 'untrusted_media_host', 'Refusing to send credentials to a media origin other than the configured BSP.');
         }
 
         return $mediaUrl;

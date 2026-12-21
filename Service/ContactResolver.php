@@ -8,7 +8,6 @@ use Doctrine\DBAL\Connection;
 use Mautic\LeadBundle\Entity\Lead;
 use Mautic\LeadBundle\Model\LeadModel;
 use MauticPlugin\LidmoWhatsAppBundle\Exception\UnknownContactException;
-use Symfony\Component\Lock\LockFactory;
 
 /**
  * Maps an inbound WhatsApp sender to a Mautic contact.
@@ -29,7 +28,6 @@ class ContactResolver
         private readonly LeadModel $leadModel,
         private readonly PhoneResolver $phoneResolver,
         private readonly LidmoClientFactory $factory,
-        private readonly LockFactory $lockFactory,
     ) {
     }
 
@@ -55,8 +53,11 @@ class ContactResolver
 
         // Serialize find-or-create per sender so two simultaneous first replies from the same unknown
         // sender cannot each insert a contact; the second waits, then finds the one the first created.
-        $lock = $this->lockFactory->createLock('lidmo-wa-contact:'.sha1($from), 15.0);
-        $lock->acquire(true);
+        // A MySQL named lock (GET_LOCK) is used rather than a host-local Symfony lock so the mutex holds
+        // ACROSS app servers — all share the one MySQL server. Mautic is MySQL/MariaDB-only. A failure to
+        // acquire (timeout) degrades to best-effort rather than dropping the reply.
+        $lockName = $this->lockName($from);
+        $this->acquireLock($lockName);
         try {
             $id = $isBsuid ? $this->findByBsuid($from) : $this->findByPhone($variants);
             if (null !== $id) {
@@ -75,7 +76,31 @@ class ContactResolver
 
             return $this->create($isBsuid ? null : $e164, $isBsuid ? $from : null, $name);
         } finally {
-            $lock->release();
+            $this->releaseLock($lockName);
+        }
+    }
+
+    /** MySQL GET_LOCK names are capped at 64 chars; 'lidmo_wa_' (9) + sha1 (40) = 49. */
+    private function lockName(string $from): string
+    {
+        return 'lidmo_wa_'.sha1($from);
+    }
+
+    private function acquireLock(string $name): void
+    {
+        try {
+            $this->connection->executeQuery('SELECT GET_LOCK(?, 10)', [$name]);
+        } catch (\Throwable) {
+            // Best effort: a store that does not support GET_LOCK (or a timeout) must not drop the reply.
+        }
+    }
+
+    private function releaseLock(string $name): void
+    {
+        try {
+            $this->connection->executeQuery('SELECT RELEASE_LOCK(?)', [$name]);
+        } catch (\Throwable) {
+            // ignore — the lock expires with the session anyway
         }
     }
 

@@ -13,8 +13,6 @@ use MauticPlugin\LidmoWhatsAppBundle\Exception\UnknownContactException;
 use MauticPlugin\LidmoWhatsAppBundle\Service\ContactResolver;
 use MauticPlugin\LidmoWhatsAppBundle\Service\LidmoClientFactory;
 use MauticPlugin\LidmoWhatsAppBundle\Service\PhoneResolver;
-use Symfony\Component\Lock\LockFactory;
-use Symfony\Component\Lock\Store\InMemoryStore;
 
 final class ContactResolverTest extends MauticMysqlTestCase
 {
@@ -54,7 +52,6 @@ final class ContactResolverTest extends MauticMysqlTestCase
             static::getContainer()->get('mautic.lead.model.lead'),
             new PhoneResolver(),
             $factory,
-            new LockFactory(new InMemoryStore()),
         );
     }
 
@@ -109,6 +106,23 @@ final class ContactResolverTest extends MauticMysqlTestCase
         // second delivery of the same sender resolves the lead just created (no duplicate)
         $again = $this->resolver(true)->resolve('5511977776666', null, 'Maria Souza');
         self::assertSame($lead->getId(), $again->getId());
+    }
+
+    public function testRepeatedUnknownResolveCreatesExactlyOneContact(): void
+    {
+        $before = (int) $this->connection->fetchOne(
+            'SELECT COUNT(*) FROM '.MAUTIC_TABLE_PREFIX."leads WHERE mobile = '+5511933334444'"
+        );
+
+        $a = $this->resolver(true)->resolve('5511933334444', null, 'Dup Test');
+        $b = $this->resolver(true)->resolve('5511933334444', null, 'Dup Test');
+        $this->created[] = (int) $a->getId();
+
+        self::assertSame($a->getId(), $b->getId());
+        $after = (int) $this->connection->fetchOne(
+            'SELECT COUNT(*) FROM '.MAUTIC_TABLE_PREFIX."leads WHERE mobile = '+5511933334444'"
+        );
+        self::assertSame($before + 1, $after, 'find-or-create under the sender lock must insert exactly one contact');
     }
 
     public function testCreatesUnknownBsuidContactWithWaId(): void
