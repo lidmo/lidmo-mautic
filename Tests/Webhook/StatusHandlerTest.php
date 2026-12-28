@@ -121,9 +121,9 @@ final class StatusHandlerTest extends TestCase
         self::assertTrue($stat->isFailed());
     }
 
-    public function testDncDisabledStillRecordsFailure(): void
+    public function testEmptyDefaultAddsNoDncButRecordsFailure(): void
     {
-        $this->bounceCodes = []; // admin disabled automatic DNC ("none")
+        $this->bounceCodes = []; // opt-in default: no codes configured, so no automatic DNC
         $stat              = $this->stat(WhatsAppMessageStat::STATUS_SENT);
         $this->dnc->expects(self::never())->method('addDncForContact');
 

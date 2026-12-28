@@ -4,11 +4,16 @@ declare(strict_types=1);
 
 namespace MauticPlugin\LidmoWhatsAppBundle\Tests\Service;
 
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Mautic\CoreBundle\Test\MauticMysqlTestCase;
 use Mautic\LeadBundle\Entity\Lead;
+use Mautic\LeadBundle\Model\LeadModel;
 use Mautic\PluginBundle\Entity\Plugin;
 use Mautic\PluginBundle\Event\PluginInstallEvent;
 use MauticPlugin\LidmoWhatsAppBundle\EventListener\InstallUpdateSubscriber;
+use MauticPlugin\LidmoWhatsAppBundle\Exception\RetryableContactResolutionException;
 use MauticPlugin\LidmoWhatsAppBundle\Exception\UnknownContactException;
 use MauticPlugin\LidmoWhatsAppBundle\Service\ContactResolver;
 use MauticPlugin\LidmoWhatsAppBundle\Service\LidmoClientFactory;
@@ -41,15 +46,15 @@ final class ContactResolverTest extends MauticMysqlTestCase
         }
     }
 
-    private function resolver(bool $createUnknown = true): ContactResolver
+    private function resolver(bool $createUnknown = true, ?Connection $connection = null, ?LeadModel $leadModel = null): ContactResolver
     {
         $factory = $this->createMock(LidmoClientFactory::class);
         $factory->method('defaultRegion')->willReturn('BR');
         $factory->method('createUnknownContacts')->willReturn($createUnknown);
 
         return new ContactResolver(
-            $this->connection,
-            static::getContainer()->get('mautic.lead.model.lead'),
+            $connection ?? $this->connection,
+            $leadModel ?? static::getContainer()->get('mautic.lead.model.lead'),
             new PhoneResolver(),
             $factory,
         );
@@ -177,5 +182,114 @@ final class ContactResolverTest extends MauticMysqlTestCase
         $this->created[] = (int) $lead->getId();
 
         self::assertSame('+5511988887777', $lead->getFieldValue('mobile'));
+    }
+
+    /** @return iterable<string, array{mixed}> */
+    public static function lockNotAcquiredResults(): iterable
+    {
+        yield 'timeout (int)' => [0];
+        yield 'timeout (string)' => ['0'];
+        yield 'server error (NULL)' => [null];
+        yield 'no row' => [false];
+    }
+
+    /** @dataProvider lockNotAcquiredResults */
+    #[\PHPUnit\Framework\Attributes\DataProvider('lockNotAcquiredResults')]
+    public function testLockNotAcquiredThrowsRetryableAndCreatesNothing(mixed $result): void
+    {
+        $connection = $this->createMock(Connection::class);
+        // The GET_LOCK read is the only query allowed: no lookup, and no release of a lock never held.
+        $connection->expects(self::once())->method('fetchOne')->with(self::stringContains('GET_LOCK'))->willReturn($result);
+        $connection->expects(self::never())->method('executeQuery');
+
+        $leadModel = $this->createMock(LeadModel::class);
+        $leadModel->expects(self::never())->method('setFieldValues');
+        $leadModel->expects(self::never())->method('saveEntity');
+
+        $this->expectException(RetryableContactResolutionException::class);
+        $this->resolver(true, $connection, $leadModel)->resolve('5511922221111', null, 'Locked Out');
+    }
+
+    public function testLockQueryFailureThrowsRetryableAndCreatesNothing(): void
+    {
+        $failure    = new \RuntimeException('server has gone away');
+        $connection = $this->createMock(Connection::class);
+        $connection->method('fetchOne')->willThrowException($failure);
+
+        $leadModel = $this->createMock(LeadModel::class);
+        $leadModel->expects(self::never())->method('saveEntity');
+
+        try {
+            $this->resolver(true, $connection, $leadModel)->resolve('5511922221111', null, null);
+            self::fail('Expected a retryable exception when GET_LOCK cannot be run');
+        } catch (RetryableContactResolutionException $e) {
+            self::assertSame($failure, $e->getPrevious());
+        }
+    }
+
+    /** @return iterable<string, array{int|string}> */
+    public static function lockAcquiredResults(): iterable
+    {
+        yield 'int' => [1];
+        yield 'string' => ['1'];
+    }
+
+    /** @dataProvider lockAcquiredResults */
+    #[\PHPUnit\Framework\Attributes\DataProvider('lockAcquiredResults')]
+    public function testLockAcquiredProceedsToCreateAndReleases(int|string $result): void
+    {
+        $connection = $this->createMock(Connection::class);
+        $connection->method('fetchOne')->willReturnCallback(
+            static fn (string $sql): mixed => str_contains($sql, 'GET_LOCK') ? $result : false
+        );
+        $connection->expects(self::once())->method('executeQuery')->with(self::stringContains('RELEASE_LOCK'));
+
+        $leadModel = $this->createMock(LeadModel::class);
+        $leadModel->expects(self::once())->method('saveEntity');
+
+        $lead = $this->resolver(true, $connection, $leadModel)->resolve('5511922221111', null, 'Winner');
+
+        self::assertTrue($lead->isNewlyCreated());
+    }
+
+    public function testContendedSenderIsRetriedAndCreatesExactlyOneContact(): void
+    {
+        if (!$this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform) {
+            self::markTestSkipped('GET_LOCK requires MySQL/MariaDB.');
+        }
+
+        $from  = '5511944443333';
+        $lock  = 'lidmo_wa_'.sha1($from);
+        $count = fn (): int => (int) $this->connection->fetchOne(
+            'SELECT COUNT(*) FROM '.MAUTIC_TABLE_PREFIX."leads WHERE mobile = '+5511944443333'"
+        );
+        $before = $count();
+
+        // Separate server sessions: GET_LOCK is re-entrant within a single one.
+        $holder = DriverManager::getConnection($this->connection->getParams());
+        $waiter = DriverManager::getConnection($this->connection->getParams());
+        $retry  = DriverManager::getConnection($this->connection->getParams());
+
+        try {
+            self::assertSame(1, (int) $holder->fetchOne('SELECT GET_LOCK(?, 0)', [$lock]));
+
+            try {
+                $this->resolver(true, $waiter)->resolve($from, null, 'Contended');
+                self::fail('Expected a retryable exception while another session holds the sender lock');
+            } catch (RetryableContactResolutionException) {
+                self::assertSame($before, $count(), 'no contact may be created without the lock');
+            }
+
+            $holder->fetchOne('SELECT RELEASE_LOCK(?)', [$lock]);
+
+            $lead            = $this->resolver(true, $retry)->resolve($from, null, 'Contended');
+            $this->created[] = (int) $lead->getId();
+
+            self::assertSame($before + 1, $count());
+        } finally {
+            $holder->close();
+            $waiter->close();
+            $retry->close();
+        }
     }
 }

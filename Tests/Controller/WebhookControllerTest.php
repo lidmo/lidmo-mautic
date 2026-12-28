@@ -77,18 +77,20 @@ final class WebhookControllerTest extends MauticMysqlTestCase
         ));
     }
 
-    private function post(string $body, ?string $sig, ?string $ts = null, string $eventId = 'evt_1', string $contentType = 'application/json'): void
+    private function post(string $body, ?string $sig, string $eventId = 'evt_1', string $contentType = 'application/json'): void
     {
-        $server = ['CONTENT_TYPE' => $contentType, 'HTTP_X_LIDMO_EVENT_ID' => $eventId, 'HTTP_X_LIDMO_TIMESTAMP' => $ts ?? (string) time()];
+        $server = ['CONTENT_TYPE' => $contentType, 'HTTP_X_LIDMO_EVENT_ID' => $eventId];
         if (null !== $sig) {
-            $server['HTTP_X_LIDMO_SIGNATURE_256'] = $sig;
+            $server['HTTP_X_LIDMO_SIGNATURE'] = $sig;
         }
         $this->client->request('POST', self::PATH, [], [], $server, $body);
     }
 
     private function sign(string $body): string
     {
-        return 'sha256='.hash_hmac('sha256', $body, self::SECRET);
+        $t = (string) time();
+
+        return "t={$t},v1=".hash_hmac('sha256', $t.'.'.$body, self::SECRET);
     }
 
     public function testUnsignedIs401AndNoHandler(): void
@@ -102,7 +104,7 @@ final class WebhookControllerTest extends MauticMysqlTestCase
     public function testBadSignatureIs401AndNoHandler(): void
     {
         $this->configure(self::SECRET);
-        $this->post('{"id":"evt_1","type":"message.status"}', 'sha256='.str_repeat('0', 64));
+        $this->post('{"id":"evt_1","type":"message.status"}', 't='.time().',v1='.str_repeat('0', 64));
         self::assertSame(401, $this->client->getResponse()->getStatusCode());
         self::assertSame([], $this->handled);
     }
@@ -121,7 +123,7 @@ final class WebhookControllerTest extends MauticMysqlTestCase
         $this->configure(self::SECRET);
         $body = '{not json';
         // text/plain bypasses FOSRest's BodyListener (which 400s malformed application/json itself) so our own check is exercised.
-        $this->post($body, $this->sign($body), null, 'evt_1', 'text/plain');
+        $this->post($body, $this->sign($body), 'evt_1', 'text/plain');
         self::assertSame(400, $this->client->getResponse()->getStatusCode());
         self::assertSame([], $this->handled);
     }
@@ -157,7 +159,7 @@ final class WebhookControllerTest extends MauticMysqlTestCase
     {
         $this->configure(self::SECRET);
         $body = '{"id":"evt_2","type":"quality.alert","data":{}}';
-        $this->post($body, $this->sign($body), null, 'evt_2');
+        $this->post($body, $this->sign($body), 'evt_2');
         self::assertSame(200, $this->client->getResponse()->getStatusCode());
         self::assertSame([], $this->handled);
     }
@@ -168,9 +170,9 @@ final class WebhookControllerTest extends MauticMysqlTestCase
         $body = '{"id":"evt_9","type":"message.status","data":{"status":"read"}}';
         $sig  = $this->sign($body);
 
-        $this->post($body, $sig, null, 'hdr_a');
-        $this->post($body, $sig, null, 'hdr_b');
-        $this->post($body, $sig, null, 'hdr_c');
+        $this->post($body, $sig, 'hdr_a');
+        $this->post($body, $sig, 'hdr_b');
+        $this->post($body, $sig, 'hdr_c');
 
         self::assertSame(200, $this->client->getResponse()->getStatusCode());
         self::assertCount(1, $this->handled, 'attacker-controlled header must not bypass dedup');
@@ -180,9 +182,38 @@ final class WebhookControllerTest extends MauticMysqlTestCase
     {
         $this->configure(self::SECRET);
         $body = '{"type":"message.status","data":{"status":"read"}}';
-        $this->post($body, $this->sign($body), null, 'h1');
-        $this->post($body, $this->sign($body), null, 'h2');
+        $this->post($body, $this->sign($body), 'h1');
+        $this->post($body, $this->sign($body), 'h2');
         self::assertCount(1, $this->handled);
+    }
+
+    public function testLegacyBodyOnlySignatureIs401(): void
+    {
+        $this->configure(self::SECRET);
+        $body = '{"id":"evt_1","type":"message.status"}';
+        $this->client->request('POST', self::PATH, [], [], [
+            'CONTENT_TYPE'               => 'application/json',
+            'HTTP_X_LIDMO_SIGNATURE_256' => 'sha256='.hash_hmac('sha256', $body, self::SECRET),
+            'HTTP_X_LIDMO_TIMESTAMP'     => (string) time(),
+        ], $body);
+
+        self::assertSame(401, $this->client->getResponse()->getStatusCode());
+        self::assertSame([], $this->handled);
+    }
+
+    public function testDedupFollowsBodyIdNotEventIdHeader(): void
+    {
+        $this->configure(self::SECRET);
+        $first  = '{"id":"evt_a","type":"message.status","data":{}}';
+        $second = '{"id":"evt_b","type":"message.status","data":{}}';
+
+        $this->post($first, $this->sign($first), 'hdr_same');
+        $this->post($first, $this->sign($first), 'hdr_other');
+        self::assertCount(1, $this->handled, 'same body id is a duplicate whatever the header says');
+
+        $this->post($second, $this->sign($second), 'hdr_same');
+        self::assertSame(200, $this->client->getResponse()->getStatusCode());
+        self::assertSame(['evt_a', 'evt_b'], array_column($this->handled, 'id'), 'a new body id is processed even with a reused header');
     }
 
     public function testHandlerFailureReturns500AndRetryReinvokes(): void

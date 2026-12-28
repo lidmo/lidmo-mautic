@@ -14,6 +14,7 @@ use Mautic\LeadBundle\Tracker\ContactTracker;
 use MauticPlugin\LidmoWhatsAppBundle\Api\DownloadedMedia;
 use MauticPlugin\LidmoWhatsAppBundle\Api\LidmoClient;
 use MauticPlugin\LidmoWhatsAppBundle\Event\ReplyEvent;
+use MauticPlugin\LidmoWhatsAppBundle\Exception\RetryableContactResolutionException;
 use MauticPlugin\LidmoWhatsAppBundle\Exception\UnknownContactException;
 use MauticPlugin\LidmoWhatsAppBundle\LidmoWhatsAppEvents;
 use MauticPlugin\LidmoWhatsAppBundle\Service\ContactResolver;
@@ -104,6 +105,16 @@ final class ReplyHandlerTest extends TestCase
             'username'            => 'ana',
             'contact_name'        => 'Ana',
         ]];
+    }
+
+    public function testRetryableResolutionFailurePropagatesSoTheDeliveryIsRetried(): void
+    {
+        $this->resolver->method('resolve')->willThrowException(new RetryableContactResolutionException('lock busy'));
+        $this->dispatcher->expects(self::never())->method('dispatch');
+        $this->timeline->expects(self::never())->method('log');
+
+        $this->expectException(RetryableContactResolutionException::class);
+        $this->handler->handle($this->envelope([]));
     }
 
     public function testSupportsOnlyMessageReceived(): void

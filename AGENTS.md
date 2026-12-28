@@ -3,26 +3,28 @@
 > Plugin nativo do **Mautic 7 LTS** (`lidmo/mautic-whatsapp`, GPL-3.0-or-later,
 > PHP ≥8.2, diretório `LidmoWhatsAppBundle`). Zero mudança no `lidmo-bsp`.
 
-## Estado real (2026-12-22)
+## Estado real (2026-12-28)
 
-- **`main`, tag `v0.2.0`** (review hardening mergeado, matriz CI **Mautic 7.0.0
+- **`main`, tag `v0.3.0`** (review round 2 mergeado, matriz CI **Mautic 7.0.0
   + 7.3** verde).
 - **Distribuição:** publicado no Packagist (`lidmo/mautic-whatsapp`); **aguarda
   merge do PR #27** em `mautic/marketplace-allowlist` (os 6 pontos do mantenedor
   foram resolvidos em `v0.2.0`).
-- **Drift conhecido no `README.md`:** a seção `v1 limits` (e o default de criação
-  de contato) ainda descrevem comportamentos da `v0.1.0`. Em `v0.2.0` já existem:
-  bearer restrito à origem BSP (`max_redirects=0`), cap/allowlist de mídia
-  inbound, bloqueio quando despublicado, hard-bounce configurável (default
-  `{131026}`), criação de contato opt-in (default OFF) com lock `GET_LOCK` e
-  keywords de opt-out.
+- **`0.3.0` (review round 2)** entregue: webhook exige `X-Lidmo-Signature`
+  (sem fallback body-only) com dedup pelo `id` do corpo; criação de contato
+  desconhecido com lock `GET_LOCK` (retry em contenção); DNC por hard-bounce
+  opt-in (**vazio por padrão**); criação de contato opt-in (default OFF);
+  keywords de opt-out (vazias por padrão). Mantém de `v0.2.0`: bearer restrito
+  à origem BSP (`max_redirects=0`), cap (32 MiB)/allowlist de mídia inbound,
+  bloqueio quando despublicado.
 
 ## Contrato com o `lidmo-bsp`
 
 - Envio: ação de campanha `Send WhatsApp template` (`client_reference`:
   `lidmo-mautic:log_<id>`).
-- Webhook assinado (HMAC-SHA256 sobre raw body, dedup): `message.received`,
-  `message.status`.
+- Webhook assinado (`X-Lidmo-Signature: t=…,v1=…`, HMAC-SHA256 sobre
+  `<t>.<raw body>`, sem fallback body-only; dedup pelo `id` do corpo):
+  `message.received`, `message.status`.
 - Decisão de campanha `Replies to WhatsApp` (wildcard) + DNC canal WhatsApp.
 - Housekeeping: `php bin/console lidmo:whatsapp:sweep-pending --hours=24`.
 

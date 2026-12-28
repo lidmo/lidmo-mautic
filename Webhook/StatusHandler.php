@@ -21,7 +21,7 @@ use Psr\Log\LoggerInterface;
  *  - ranking pending(0) < sent(1) < delivered(2) < read(3); only forward moves are applied, never regress.
  *  - `failed` applies only from pending/stale/sent. delivered/read are positive evidence and are never overwritten,
  *    and once failed the stat is terminal (a later success does not resurrect it).
- *  - a failure is always recorded on the stat; a configured permanent error code (default {131026})
+ *  - a failure is always recorded on the stat; a configured permanent error code (opt-in, default none)
  *    additionally adds WhatsApp DNC (BOUNCED). Every other code (rate limits, spam, pair limits,
  *    re-engagement window, 131021 sender/recipient identical, ...) only marks the stat failed.
  *  - unknown/absent client_reference => ignored (never fabricate rows).
@@ -96,7 +96,7 @@ final class StatusHandler implements WebhookEventHandler
         }
 
         // A delivery failure is always recorded on the stat. Suppression (DNC) is reserved for the
-        // admin-configured set of permanent error codes (default {131026}); a failure code outside
+        // admin-configured set of permanent error codes (opt-in, empty by default); a failure code outside
         // that set — e.g. 131021 sender/recipient identical, a sender-config error — never bounces
         // the contact.
         $lead = $stat->getLead();

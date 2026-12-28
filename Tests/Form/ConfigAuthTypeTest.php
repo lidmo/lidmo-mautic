@@ -23,4 +23,29 @@ final class ConfigAuthTypeTest extends TypeTestCase
 
         self::assertNull($form->get('default_region')->getData());
     }
+
+    public function testUnknownContactCreationDefaultsToNoOnFirstSave(): void
+    {
+        $form = $this->factory->create(ConfigAuthType::class, []);
+        $form->submit(['create_unknown_contacts' => '']);
+
+        self::assertSame('0', $form->get('create_unknown_contacts')->getData());
+    }
+
+    public function testUnknownContactCreationRendersNoAsLeadingChoice(): void
+    {
+        $form = $this->factory->create(ConfigAuthType::class, []);
+        $choices = $form->createView()['create_unknown_contacts']->vars['choices'];
+
+        self::assertSame('0', $choices[0]->value);
+        self::assertSame('No', $choices[0]->label);
+    }
+
+    public function testExplicitYesForUnknownContactCreationRoundTrips(): void
+    {
+        $form = $this->factory->create(ConfigAuthType::class, []);
+        $form->submit(['create_unknown_contacts' => '1']);
+
+        self::assertSame('1', $form->get('create_unknown_contacts')->getData());
+    }
 }
