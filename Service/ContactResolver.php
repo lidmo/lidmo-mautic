@@ -7,6 +7,7 @@ namespace MauticPlugin\LidmoWhatsAppBundle\Service;
 use Doctrine\DBAL\Connection;
 use Mautic\LeadBundle\Entity\Lead;
 use Mautic\LeadBundle\Model\LeadModel;
+use MauticPlugin\LidmoWhatsAppBundle\Exception\RetryableContactResolutionException;
 use MauticPlugin\LidmoWhatsAppBundle\Exception\UnknownContactException;
 
 /**
@@ -32,7 +33,8 @@ class ContactResolver
     }
 
     /**
-     * @throws UnknownContactException when no contact matches and creation is disabled
+     * @throws UnknownContactException             when no contact matches and creation is disabled
+     * @throws RetryableContactResolutionException when the sender lock is not acquired; retry the delivery
      */
     public function resolve(string $from, ?string $username, ?string $name): Lead
     {
@@ -54,8 +56,8 @@ class ContactResolver
         // Serialize find-or-create per sender so two simultaneous first replies from the same unknown
         // sender cannot each insert a contact; the second waits, then finds the one the first created.
         // A MySQL named lock (GET_LOCK) is used rather than a host-local Symfony lock so the mutex holds
-        // ACROSS app servers — all share the one MySQL server. Mautic is MySQL/MariaDB-only. A failure to
-        // acquire (timeout) degrades to best-effort rather than dropping the reply.
+        // ACROSS app servers — all share the one MySQL server. Mautic is MySQL/MariaDB-only. Without the lock
+        // nothing is looked up or created: the failure propagates and the delivery is retried.
         $lockName = $this->lockName($from);
         $this->acquireLock($lockName);
         try {
@@ -86,12 +88,21 @@ class ContactResolver
         return 'lidmo_wa_'.sha1($from);
     }
 
+    /**
+     * GET_LOCK yields 1 when acquired, 0 on timeout and NULL on error; drivers return it as int or string.
+     *
+     * @throws RetryableContactResolutionException unless the lock was acquired
+     */
     private function acquireLock(string $name): void
     {
         try {
-            $this->connection->executeQuery('SELECT GET_LOCK(?, 10)', [$name]);
-        } catch (\Throwable) {
-            // Best effort: a store that does not support GET_LOCK (or a timeout) must not drop the reply.
+            $result = $this->connection->fetchOne('SELECT GET_LOCK(?, 10)', [$name]);
+        } catch (\Throwable $e) {
+            throw new RetryableContactResolutionException('Could not request the contact resolution lock.', 0, $e);
+        }
+
+        if (1 !== $result && '1' !== $result) {
+            throw new RetryableContactResolutionException('Contact resolution lock not acquired.');
         }
     }
 
