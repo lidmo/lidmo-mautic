@@ -52,7 +52,9 @@ Installing runs the schema migration (message/stat tables) and creates the conta
    not add back.)
 3. **Unknown-contact creation defaults to No in the form.** A form you never touched now shows **No**, so saving it
    no longer turns creation on by accident. A previously saved value is kept: if you saved the form while **Yes** was
-   preselected, check the setting.
+   preselected, check the setting. Upgrading from 0.1.0, creation was **on** when the setting had never been saved or was
+   blank; it is now **off**, so replies from unknown senders (opt-out keywords included) are ignored. To keep creating
+   contacts, select **Yes** and save.
 
 After updating the files, run `php bin/console cache:clear` and `php bin/console mautic:plugins:reload`.
 
