@@ -192,6 +192,34 @@ bin/php-cs-fixer fix --config=plugins/LidmoWhatsAppBundle/.php-cs-fixer.dist.php
 
 CI (`.github/workflows/ci.yml`) does exactly this on every push and pull request.
 
+## Changelog
+
+### 0.3.0 — review round 2
+
+* **Webhook signature hardening (breaking).** The inbound webhook now requires the timestamp-bound
+  `X-Lidmo-Signature` header (HMAC-SHA256 over `"<timestamp>.<raw body>"`, 300-second freshness window) and
+  deduplicates events by their signed `id`. The legacy body-only `X-Lidmo-Signature-256` header is no longer
+  accepted — there is no fallback. The connected `lidmo-bsp` must emit the new header. See
+  [Upgrading to 0.3.0](#upgrading-to-030).
+* **Concurrency-safe contact creation.** Resolving an unknown sender now acquires a per-sender MySQL `GET_LOCK`
+  before creating a contact; if the lock cannot be acquired the delivery is retried rather than racing to create
+  duplicate contacts.
+* **Hard-bounce suppression is now opt-in.** The *Hard-bounce error codes* field is empty by default; Do Not Contact
+  is applied only for codes you explicitly configure. A failed send is still always recorded on the stat.
+* **Unknown-contact creation defaults to No.** An untouched configuration form no longer turns contact creation on by
+  accident.
+* Added admin-visible help/tooltips for the suppression and contact-creation settings, and expanded upgrade/README
+  documentation.
+
+### 0.2.0 — marketplace review hardening
+
+* Addressed the Mautic marketplace review feedback (allowlist submission hardening).
+
+### 0.1.0 — first public release
+
+* First public release: outbound WhatsApp channel for Mautic 7.3, inbound replies, delivery/status handling,
+  template catalog and media download.
+
 ## License
 
 GNU General Public License v3.0 or later (GPL-3.0-or-later), matching Mautic core. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
