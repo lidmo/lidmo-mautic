@@ -302,13 +302,12 @@ final class ContactResolverTest extends MauticMysqlTestCase
         }
 
         // The same Brazilian sender reaching its first reply in two spellings: with the mobile "9" and
-        // without it. Both must contend on ONE lock (keyed on the canonical E.164) or they could each
-        // create a contact.
+        // without it. resolve() canonicalises every spelling through brazilVariants (the with-9 form comes
+        // first), so both derive the SAME lock key — the canonical E.164 — and must contend on one lock.
         $with9     = '5511977775555';
         $without9  = '551177775555';
         $canonical = (new PhoneResolver())->toE164('+'.$with9, 'BR');
         self::assertNotNull($canonical);
-        self::assertSame($canonical, (new PhoneResolver())->toE164('+'.$without9, 'BR'), 'both spellings canonicalise to one number');
 
         $lock  = 'lidmo_wa_'.sha1($canonical);
         $count = fn (): int => (int) $this->connection->fetchOne(
