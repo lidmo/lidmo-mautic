@@ -85,12 +85,9 @@ class LidmoClientFactory
     {
         $raw = strtolower(trim((string) ($this->savedKeys()['hard_bounce_codes'] ?? '')));
 
-        // Blank or absent keeps the default, so merely saving the config never silently disables
-        // DNC; the literal "none" disables automatic DNC entirely.
-        if ('' === $raw) {
-            return ['131026'];
-        }
-        if ('none' === $raw) {
+        // Opt-in: blank or absent means no automatic DNC (empty list). The literal "none" is redundant
+        // with that default but kept so configs that saved it keep working.
+        if ('' === $raw || 'none' === $raw) {
             return [];
         }
 

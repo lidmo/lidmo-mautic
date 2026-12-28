@@ -96,12 +96,14 @@ final class LidmoClientFactoryTest extends TestCase
     public static function bounceCodeCases(): array
     {
         return [
-            'absent keeps default'      => [[], ['131026']],
-            'blank keeps default'       => [['hard_bounce_codes' => ''], ['131026']],
+            // Opt-in: no code configured means no automatic DNC.
+            'absent is empty (opt-in)'  => [[], []],
+            'blank is empty (opt-in)'   => [['hard_bounce_codes' => ''], []],
             'single code'              => [['hard_bounce_codes' => '131026'], ['131026']],
             'comma list'               => [['hard_bounce_codes' => '131026,131021'], ['131026', '131021']],
             'space list'               => [['hard_bounce_codes' => '131026 131050'], ['131026', '131050']],
             'non-digit tokens dropped' => [['hard_bounce_codes' => 'abc, 131050'], ['131050']],
+            // Redundant with the empty default; kept for back-compat with configs that saved "none".
             'none disables'            => [['hard_bounce_codes' => 'none'], []],
             'NONE case-insensitive'    => [['hard_bounce_codes' => 'NONE'], []],
         ];

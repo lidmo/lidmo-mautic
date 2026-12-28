@@ -94,8 +94,9 @@ Test with a contact of your own before enabling it on a large segment.
 
 - Inbound replies are processed (decision fires, media stored) and a timeline log row is written, but the **reply
   timeline entry is not yet rendered** in the contact timeline UI.
-- Hard-bounce Do Not Contact uses a conservative default error-code set (`131026`, `131021`). This set is to be
-  confirmed against Meta semantics before relying on it for suppression.
+- Hard-bounce Do Not Contact is **opt-in**: no error codes are suppressed by default. Configure the
+  `hard_bounce_codes` list (e.g. `131026`) to enable automatic WhatsApp DNC; the codes must be confirmed against
+  Meta semantics before relying on them for suppression.
 - A status webhook that arrives **after the 24h stale sweep** has marked a message `stale` is not reconciled.
 - Inbound media has **no size cap**.
 - Labels and messages are **English-only**.
