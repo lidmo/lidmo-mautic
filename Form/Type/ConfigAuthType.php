@@ -41,7 +41,7 @@ final class ConfigAuthType extends AbstractType
             'label'       => 'Create a contact when a reply comes from an unknown sender',
             'label_attr'  => ['class' => 'form-label'],
             'attr'        => ['class' => 'form-control'],
-            'choices'     => ['Yes' => '1', 'No' => '0'],
+            'choices'     => ['No' => '0', 'Yes' => '1'],
             'placeholder' => false,
             'empty_data'  => '0',
             'required'    => false,
