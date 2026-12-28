@@ -10,12 +10,11 @@
 - **Distribuição:** publicado no Packagist (`lidmo/mautic-whatsapp`); **aguarda
   merge do PR #27** em `mautic/marketplace-allowlist` (os 6 pontos do mantenedor
   foram resolvidos em `v0.2.0`).
-- **Drift conhecido no `README.md`:** a seção `v1 limits` (e o default de criação
-  de contato) ainda descrevem comportamentos da `v0.1.0`. Em `v0.2.0` já existem:
-  bearer restrito à origem BSP (`max_redirects=0`), cap/allowlist de mídia
-  inbound, bloqueio quando despublicado, hard-bounce configurável (default
-  `{131026}`), criação de contato opt-in (default OFF) com lock `GET_LOCK` e
-  keywords de opt-out.
+- **`0.3.0` (review round 2)**, na branch `feature/review-round-2`. Comportamento
+  atual: bearer restrito à origem BSP (`max_redirects=0`), cap (32 MiB)/allowlist
+  de mídia inbound, bloqueio quando despublicado, DNC por hard-bounce opt-in
+  (**vazio por padrão**), criação de contato opt-in (default OFF) com lock
+  `GET_LOCK` e keywords de opt-out (vazias por padrão).
 
 ## Contrato com o `lidmo-bsp`
 

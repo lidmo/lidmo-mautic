@@ -7,7 +7,8 @@ namespace MauticPlugin\LidmoWhatsAppBundle\Service;
 use Psr\Cache\CacheItemPoolInterface;
 
 /**
- * Idempotency guard keyed by X-Lidmo-Event-Id (TTL 1 day).
+ * Idempotency guard (TTL 1 day). The caller derives the key from signed content: the body `id`, or a hash of the
+ * raw body when there is none. The unsigned X-Lidmo-Event-Id header is never used.
  */
 class EventDeduper
 {
