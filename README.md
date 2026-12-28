@@ -194,6 +194,12 @@ CI (`.github/workflows/ci.yml`) does exactly this on every push and pull request
 
 ## Changelog
 
+### 0.3.1
+
+* Fixed the plugin configuration form failing to build under the isolated test harness (and hardened it for any
+  environment without Mautic's `tooltip` form extension): the *Hard-bounce error codes* hint now uses the
+  Symfony-core `help` option instead of `tooltip`, and its `e.g. 131026` placeholder is no longer dropped.
+
 ### 0.3.0 — review round 2
 
 * **Webhook signature hardening (breaking).** The inbound webhook now requires the timestamp-bound
