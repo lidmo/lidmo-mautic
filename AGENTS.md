@@ -21,8 +21,9 @@
 
 - Envio: ação de campanha `Send WhatsApp template` (`client_reference`:
   `lidmo-mautic:log_<id>`).
-- Webhook assinado (HMAC-SHA256 sobre raw body, dedup): `message.received`,
-  `message.status`.
+- Webhook assinado (`X-Lidmo-Signature: t=…,v1=…`, HMAC-SHA256 sobre
+  `<t>.<raw body>`, sem fallback body-only; dedup pelo `id` do corpo):
+  `message.received`, `message.status`.
 - Decisão de campanha `Replies to WhatsApp` (wildcard) + DNC canal WhatsApp.
 - Housekeeping: `php bin/console lidmo:whatsapp:sweep-pending --hours=24`.
 

@@ -50,12 +50,7 @@ final class WebhookController
         $rawBody = $request->getContent();
         $secret  = trim((string) ($config->getApiKeys()['webhook_secret'] ?? ''));
 
-        if ('' === $secret || !$this->verifier->verify(
-            $rawBody,
-            (string) $request->headers->get('X-Lidmo-Signature-256', ''),
-            (string) $request->headers->get('X-Lidmo-Timestamp', ''),
-            $secret,
-        )) {
+        if ('' === $secret || !$this->verifier->verify($rawBody, (string) $request->headers->get('X-Lidmo-Signature', ''), $secret)) {
             return new JsonResponse(['error' => 'unauthorized'], Response::HTTP_UNAUTHORIZED);
         }
 
