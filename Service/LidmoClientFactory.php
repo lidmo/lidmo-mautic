@@ -75,9 +75,9 @@ class LidmoClientFactory
 
     /**
      * Meta (WhatsApp Cloud API) error codes that are treated as permanent and trigger WhatsApp DNC
-     * (BOUNCED). Parsed from a comma/space-separated admin field; digit tokens only. Default {131026}
-     * when unset/blank; an explicitly saved empty value disables automatic DNC entirely. 131021
-     * (sender/recipient identical) is deliberately NOT in the default — it is a sender-config error.
+     * (BOUNCED). Parsed from a comma/space-separated admin field; digit tokens only. Opt-in: empty by
+     * default, so unset, blank or "none" means no automatic DNC. 131021 (sender/recipient identical)
+     * is a sender-config error and is not a good code to configure as permanent.
      *
      * @return list<string>
      */
