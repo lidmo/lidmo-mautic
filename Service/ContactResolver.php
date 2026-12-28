@@ -58,7 +58,10 @@ class ContactResolver
         // A MySQL named lock (GET_LOCK) is used rather than a host-local Symfony lock so the mutex holds
         // ACROSS app servers — all share the one MySQL server. Mautic is MySQL/MariaDB-only. Without the lock
         // nothing is looked up or created: the failure propagates and the delivery is retried.
-        $lockName = $this->lockName($from);
+        // The lock is keyed on the sender's CANONICAL identity (phone -> E.164, BSUID -> id as received),
+        // so every spelling of one number — e.g. a Brazilian number with or without the mobile "9" —
+        // contends on the same lock and cannot slip past it to create a duplicate.
+        $lockName = $this->lockName($isBsuid ? $from : ($e164 ?? ($variants[0] ?? $from)));
         $this->acquireLock($lockName);
         try {
             $id = $isBsuid ? $this->findByBsuid($from) : $this->findByPhone($variants);
@@ -83,9 +86,9 @@ class ContactResolver
     }
 
     /** MySQL GET_LOCK names are capped at 64 chars; 'lidmo_wa_' (9) + sha1 (40) = 49. */
-    private function lockName(string $from): string
+    private function lockName(string $key): string
     {
-        return 'lidmo_wa_'.sha1($from);
+        return 'lidmo_wa_'.sha1($key);
     }
 
     /**

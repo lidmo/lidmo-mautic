@@ -258,8 +258,10 @@ final class ContactResolverTest extends MauticMysqlTestCase
             self::markTestSkipped('GET_LOCK requires MySQL/MariaDB.');
         }
 
-        $from  = '5511944443333';
-        $lock  = 'lidmo_wa_'.sha1($from);
+        $from      = '5511944443333';
+        $canonical = (new PhoneResolver())->toE164('+'.$from, 'BR');
+        self::assertNotNull($canonical);
+        $lock  = 'lidmo_wa_'.sha1($canonical); // lock is keyed on the canonical E.164, not the raw spelling
         $count = fn (): int => (int) $this->connection->fetchOne(
             'SELECT COUNT(*) FROM '.MAUTIC_TABLE_PREFIX."leads WHERE mobile = '+5511944443333'"
         );
@@ -286,6 +288,55 @@ final class ContactResolverTest extends MauticMysqlTestCase
             $this->created[] = (int) $lead->getId();
 
             self::assertSame($before + 1, $count());
+        } finally {
+            $holder->close();
+            $waiter->close();
+            $retry->close();
+        }
+    }
+
+    public function testConcurrentFirstReplyAcrossSpellingsSharesLockAndCreatesOneContact(): void
+    {
+        if (!$this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform) {
+            self::markTestSkipped('GET_LOCK requires MySQL/MariaDB.');
+        }
+
+        // The same Brazilian sender reaching its first reply in two spellings: with the mobile "9" and
+        // without it. resolve() canonicalises every spelling through brazilVariants (the with-9 form comes
+        // first), so both derive the SAME lock key — the canonical E.164 — and must contend on one lock.
+        $with9     = '5511977775555';
+        $without9  = '551177775555';
+        $canonical = (new PhoneResolver())->toE164('+'.$with9, 'BR');
+        self::assertNotNull($canonical);
+
+        $lock  = 'lidmo_wa_'.sha1($canonical);
+        $count = fn (): int => (int) $this->connection->fetchOne(
+            'SELECT COUNT(*) FROM '.MAUTIC_TABLE_PREFIX.'leads WHERE mobile = ?',
+            [$canonical]
+        );
+        $before = $count();
+
+        $holder = DriverManager::getConnection($this->connection->getParams());
+        $waiter = DriverManager::getConnection($this->connection->getParams());
+        $retry  = DriverManager::getConnection($this->connection->getParams());
+
+        try {
+            // Hold the canonical lock, then let the OTHER spelling arrive: it must block on the same lock.
+            self::assertSame(1, (int) $holder->fetchOne('SELECT GET_LOCK(?, 0)', [$lock]));
+
+            try {
+                $this->resolver(true, $waiter)->resolve($without9, null, 'Cross Spelling');
+                self::fail('Expected contention: the other spelling must share the canonical lock');
+            } catch (RetryableContactResolutionException) {
+                self::assertSame($before, $count(), 'no contact may be created while the canonical lock is held');
+            }
+
+            $holder->fetchOne('SELECT RELEASE_LOCK(?)', [$lock]);
+
+            $lead            = $this->resolver(true, $retry)->resolve($with9, null, 'Cross Spelling');
+            $this->created[] = (int) $lead->getId();
+
+            self::assertSame($before + 1, $count(), 'after release, exactly one contact exists for the sender');
         } finally {
             $holder->close();
             $waiter->close();

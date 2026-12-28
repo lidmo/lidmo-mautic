@@ -126,6 +126,8 @@ final class StatusHandlerTest extends TestCase
         $this->bounceCodes = []; // opt-in default: no codes configured, so no automatic DNC
         $stat              = $this->stat(WhatsAppMessageStat::STATUS_SENT);
         $this->dnc->expects(self::never())->method('addDncForContact');
+        // The failed send is persisted even when no DNC is applied.
+        $this->stats->expects(self::once())->method('saveEntity')->with($stat);
 
         $this->handler->handle($this->event('failed', '131026'));
         self::assertTrue($stat->isFailed());

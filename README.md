@@ -130,8 +130,9 @@ several app servers sharing one database. If the lock is not acquired, nothing i
 answers `500` so Lidmo retries the delivery, instead of risking a duplicate contact. This applies to known contacts
 too. Retries are finite, so a reply is lost if the lock stays unavailable through all of them.
 
-The lock is keyed on the sender id exactly as received. Two different spellings of one number (e.g. Brazilian numbers
-with and without the mobile `9`) do not share it.
+The lock is keyed on the sender's canonical identity — phone numbers normalised to E.164, BSUID senders by id — so
+the same number reaching its first reply in different spellings (e.g. a Brazilian number with and without the mobile
+`9`) shares one lock and cannot create a duplicate.
 
 ### Media
 
@@ -193,6 +194,12 @@ bin/php-cs-fixer fix --config=plugins/LidmoWhatsAppBundle/.php-cs-fixer.dist.php
 CI (`.github/workflows/ci.yml`) does exactly this on every push and pull request.
 
 ## Changelog
+
+### 0.3.2
+
+* Concurrent-reply lock now keys on the sender's canonical number (E.164) instead of the raw spelling. A Brazilian
+  number reaching its first reply with and without the mobile `9` at the same moment can no longer create a duplicate
+  contact, because both spellings now contend on one lock.
 
 ### 0.3.1
 
