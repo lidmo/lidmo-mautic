@@ -34,9 +34,14 @@ final class ConfigAuthType extends AbstractType
         $builder->add('default_region', TextType::class, $text('Default phone region (ISO country code, e.g. BR)') + ['attr' => ['class' => 'form-control', 'placeholder' => 'BR']]);
         // Opt-in: comma-separated Meta error codes that mark the contact as bounced (WhatsApp DNC).
         // Blank means no automatic suppression. Example: 131026 (undeliverable recipient).
-        $builder->add('hard_bounce_codes', TextType::class, $text('Hard-bounce error codes (WhatsApp DNC)') + [
-            'attr'    => ['class' => 'form-control', 'placeholder' => 'e.g. 131026'],
-            'tooltip' => 'Optional. Blank = no automatic Do-Not-Contact suppression. Enter WhatsApp error codes (e.g. 131026) to suppress contacts on those failures.',
+        $builder->add('hard_bounce_codes', TextType::class, [
+            'label'      => 'Hard-bounce error codes (WhatsApp DNC)',
+            'label_attr' => ['class' => 'form-label'],
+            'attr'       => ['class' => 'form-control', 'placeholder' => 'e.g. 131026'],
+            'required'   => false,
+            // Symfony-core 'help' (not Mautic's 'tooltip' form extension) so the hint is
+            // admin-visible at runtime AND the type builds in the isolated TypeTestCase.
+            'help'       => 'Optional. Blank = no automatic Do-Not-Contact suppression. Enter WhatsApp error codes (e.g. 131026) to suppress contacts on those failures.',
         ]);
         // Opt-in: default OFF (LidmoClientFactory::createUnknownContacts); a blank submit stays OFF.
         $builder->add('create_unknown_contacts', ChoiceType::class, [

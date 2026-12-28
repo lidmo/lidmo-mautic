@@ -5,8 +5,8 @@
 
 ## Estado real (2026-12-28)
 
-- **`main`, tag `v0.3.0`** (review round 2 mergeado, matriz CI **Mautic 7.0.0
-  + 7.3** verde).
+- **`main`, tag `v0.3.1`** (review round 2 + hotfix do form de config, matriz CI
+  **Mautic 7.0.0 + 7.3** verde).
 - **Distribuição:** publicado no Packagist (`lidmo/mautic-whatsapp`); **aguarda
   merge do PR #27** em `mautic/marketplace-allowlist` (os 6 pontos do mantenedor
   foram resolvidos em `v0.2.0`).
